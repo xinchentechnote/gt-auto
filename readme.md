@@ -95,6 +95,7 @@ graph LR
 - `make build` / `make install` – 构建二进制（输出到 `bin/`，或复制到 `~/go/bin`）。
 - `make run` – 依次运行 risk / sse / szse 三个示例用例。
 - `make test` – 运行单测与集成测试；提交改动前建议本地执行 `go test ./... -race`。
+- `make build-fbsdk` / `make test-fbsdk` / `make install-fbsdk` – 内嵌 FB-SDK 模拟器的二进制（`-tags fbsdk`，cgo；依赖同级 fbsdk 检出，`FBSDK_DIR` 可覆盖）。`install-fbsdk` 装入 `~/go/bin`，供 [fc-e2e](https://github.com/xinchentechnote/fc-e2e) 全链路验收经 PATH 消费。
 - 新增协议只需实现 codec + framer 并在工厂注册，执行编排与模拟器零改动，参见[扩展指南](docs/design.md#5-扩展指南)。
 
 ## License
