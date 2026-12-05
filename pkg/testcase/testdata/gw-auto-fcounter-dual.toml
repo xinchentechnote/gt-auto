@@ -1,0 +1,40 @@
+# fcounter 全链路自动化测试配置 —— 双市场模式（单 counter-app 进程）
+#
+# 拓扑（单进程同时接两个交易所）：
+#   gt-auto fbsdk 模拟器(客户端) ──▶ fcounter ingress :19401
+#   fcounter gw-sse ──────────────▶ gt-auto SSE 交易所侧 :19301
+#   fcounter gw-szse ─────────────▶ gt-auto SZSE 交易所侧 :19302
+#
+# 运行方式（见本仓 scripts/e2e_gt_auto.sh 阶段二）：
+#   同一台 counter-app 活进程上，先后执行沪深两套用例（SDK 用例间重连，
+#   柜台网关侧随 gt-auto 退出/重启走断线重连路径——顺带覆盖重连回归）。
+#   沪深用例的 tgw 归属由用例 CSV 的 test_tool 字段决定（名称须与本文件一致）。
+
+receive_timeout_ms = 5000
+
+# ---- 交易所侧：SSE 二进制协议服务端 ----
+[[simulators]]
+name = "fcounter_sse_tgw"
+type = "tgw"
+communication = "tcp"
+protocol = "binary-sse"
+listen_address = "127.0.0.1:19301"
+auto_start = true
+
+# ---- 交易所侧：SZSE 二进制协议服务端 ----
+[[simulators]]
+name = "fcounter_szse_tgw"
+type = "tgw"
+communication = "tcp"
+protocol = "binary-szse"
+listen_address = "127.0.0.1:19302"
+auto_start = true
+
+# ---- 客户端侧：FB-SDK 真实 SDK（cgo 绑定 Rust 核心）----
+[[simulators]]
+name = "fcounter_fbsdk_oms"
+type = "fbsdk"
+protocol = "fbsdk"
+server_address = "127.0.0.1:19401"
+client_id = "gt-auto"
+auto_start = false

@@ -1,0 +1,2 @@
+StepId,SeqNum,TransactTime,ClOrdID,ExecID,LastQty,CumQty,LeavesQty,LastPxMantissa,LastPxScale,SecurityID,Market,Side,OrdStatus
+order_006,5,0,500000001,2,100,100,0,2056000,-4,300750,2,1,2

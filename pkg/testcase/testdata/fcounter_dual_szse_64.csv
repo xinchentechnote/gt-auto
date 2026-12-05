@@ -1,0 +1,2 @@
+StepId,ClOrdID,SecurityID,AccountID,PriceMantissa,PriceScale,OrderQty,Market,Side,OrdType
+order_001,500000001,300750,2,2056000,-4,100,2,1,1
