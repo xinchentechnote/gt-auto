@@ -11,20 +11,13 @@ env:
   GOPRIVATE: github.com/xinchentechnote/fbsdk/*
 
 jobs:
-  # 纯 Go 构建与测试。fbsdk/go 为私有模块：GOPRIVATE 跳过 proxy/sumdb，
-  # git 凭证经 insteadOf 注入（注意 go 的 git URL 不带 .git 后缀，
-  # 凭证步骤里 .git 与无后缀两条都要有）
+  # 纯 Go 构建与测试。fbsdk/go 已开源，但刚公开的版本可能不在 proxy/sumdb
+  # 缓存中，保留 GOPRIVATE 走 direct 拉取最稳。
   build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout gt-auto
         uses: actions/checkout@v5
-
-      - name: 私有仓拉取凭证（fcp/fbsdk）
-        run: |
-          git config --global url."https://x-access-token:${{ secrets.XC_READ_TOKEN }}@github.com/xinchentechnote/fcp.git".insteadOf "https://github.com/xinchentechnote/fcp.git"
-          git config --global url."https://x-access-token:${{ secrets.XC_READ_TOKEN }}@github.com/xinchentechnote/fbsdk.git".insteadOf "https://github.com/xinchentechnote/fbsdk.git"
-          git config --global url."https://x-access-token:${{ secrets.XC_READ_TOKEN }}@github.com/xinchentechnote/fbsdk".insteadOf "https://github.com/xinchentechnote/fbsdk"
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -71,12 +64,6 @@ jobs:
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
-
-      - name: 私有仓拉取凭证（fcp/fbsdk）
-        run: |
-          git config --global url."https://x-access-token:${{ secrets.XC_READ_TOKEN }}@github.com/xinchentechnote/fcp.git".insteadOf "https://github.com/xinchentechnote/fcp.git"
-          git config --global url."https://x-access-token:${{ secrets.XC_READ_TOKEN }}@github.com/xinchentechnote/fbsdk.git".insteadOf "https://github.com/xinchentechnote/fbsdk.git"
-          git config --global url."https://x-access-token:${{ secrets.XC_READ_TOKEN }}@github.com/xinchentechnote/fbsdk".insteadOf "https://github.com/xinchentechnote/fbsdk"
 
       - name: Test（-tags fbsdk，含 cdylib 构建）
         run: make test-fbsdk FBSDK_DIR="$GITHUB_WORKSPACE/fbsdk"
@@ -127,13 +114,10 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: 私有仓拉取凭证（fcp/fbsdk/omni-rt-engine）
+      # omni-rt-engine 仍为私有仓库：fcounter 提交的 Cargo.lock 为 risk-engine
+      # 形态生成（含 rt-core 条目），冷缓存下默认构建也会 fetch 它
+      - name: 配置 omni-rt-engine 拉取凭证
         run: |
-          git config --global url."https://x-access-token:${{ secrets.XC_READ_TOKEN }}@github.com/xinchentechnote/fcp.git".insteadOf "https://github.com/xinchentechnote/fcp.git"
-          git config --global url."https://x-access-token:${{ secrets.XC_READ_TOKEN }}@github.com/xinchentechnote/fbsdk.git".insteadOf "https://github.com/xinchentechnote/fbsdk.git"
-          git config --global url."https://x-access-token:${{ secrets.XC_READ_TOKEN }}@github.com/xinchentechnote/fbsdk".insteadOf "https://github.com/xinchentechnote/fbsdk"
-          # fcounter 提交的 Cargo.lock 为 risk-engine 形态生成（含 rt-core 条目），
-          # 冷缓存下默认构建也会 fetch omni-rt-engine
           git config --global url."https://x-access-token:${{ secrets.XC_READ_TOKEN }}@github.com/xinchentechnote/omni-rt-engine.git".insteadOf "https://github.com/xinchentechnote/omni-rt-engine.git"
 
       - name: 全链路验收（构建三方 + 沪深两市场用例）
