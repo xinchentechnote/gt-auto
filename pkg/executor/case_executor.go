@@ -193,6 +193,15 @@ func (e *CaseExecutor) executeStep(index int, c *testcase.TestCase, step *testca
 	c.ValidateResults = append(c.ValidateResults, result)
 }
 
+func stepMessage(step *testcase.TestStep) map[string]any {
+	data := make(map[string]any, len(step.TestDatas)+1)
+	for k, v := range step.TestDatas {
+		data[k] = v
+	}
+	data["MsgType"] = step.MsgType
+	return data
+}
+
 // runStep returns a comparison only when field verification actually ran.
 func (e *CaseExecutor) runStep(step *testcase.TestStep) (*validate.CompareResult, error) {
 	if step.SkipReason != "" {
@@ -203,11 +212,7 @@ func (e *CaseExecutor) runStep(step *testcase.TestStep) (*validate.CompareResult
 		return nil, err
 	}
 	sleepBeforeStep(step)
-	data := make(map[string]any, len(step.TestDatas)+1)
-	for k, v := range step.TestDatas {
-		data[k] = v
-	}
-	data["MsgType"] = step.MsgType
+	data := stepMessage(step)
 	switch step.ActionType {
 	case "Send":
 		if err := simulator.SendFromJSON(data); err != nil {

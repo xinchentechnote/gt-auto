@@ -59,8 +59,8 @@
 ### D8. 失败必须可见
 
 - 模拟器创建失败：init 阶段 Error 日志 + 惰性路径让步骤失败。
-- 测试数据无法加载：解析阶段记录 `SkipReason`，执行时保留该步骤并报告失败。
-- 未知 ActionType / 工具名不在配置：步骤失败，错误信息包含实际值（如 `test tool "xxx" not found in config simulators`）。
+- 测试数据无法加载时，解析器保留步骤及 `SkipReason`，CLI 在预检阶段报告错误。
+- CLI 加载配置与用例后自动调用 `executor.Preflight`。未知动作、模拟器引用错误、消息构造失败会阻止整批执行，错误包含用例与步骤位置。直接使用 Go API 时可在创建执行器前调用同一函数。
 
 ## 3. 测试用例格式规范
 
@@ -71,10 +71,10 @@
 | 1 | `case_id` | 用例 ID；**非空即开启新用例**，后续行留空表示归属当前用例 |
 | 2 | `case_title` | 用例标题 |
 | 3 | `step_id` | 步骤 ID；同时是测试数据 sheet 中的行键 |
-| 4 | `sleep_ms` | 执行本步骤前的等待毫秒数；空/非法/≤0 不等待 |
+| 4 | `sleep_ms` | 执行本步骤前的等待毫秒数；空或 0 不等待，负数、溢出及非整数会导致预检失败 |
 | 5 | `step_desc` | 步骤描述（仅日志展示） |
-| 6 | `action_type` | `Send` 或 `Receive`；其他值记为步骤失败 |
-| 7 | `verify_required` | `Y`（大小写不敏感）时 Receive 步骤执行字段级比对 |
+| 6 | `action_type` | `Send` 或 `Receive`；其他值预检失败 |
+| 7 | `verify_required` | `Y` 开启 Receive 字段比对，`N` 或留空关闭。忽略大小写，其他值报错 |
 | 8 | `test_tool` | 模拟器名，必须与配置中的 `name` 一致 |
 | 9 | `msg_type` | 期望的线上消息类型（十进制字符串，如 `100101`、`58`） |
 | 10 | `test_data` | 数据 sheet 名（不含扩展名），工具在同目录找 `<sheet><ext>` 文件 |
@@ -95,7 +95,7 @@ risk_001,order,new_order_001,1,oms send new order,Send,N,risk_bin_oms_1,100101,r
 
 - 首行表头 = 报文字段名（须与 proto 结构体的 `json` tag 一致，如 `ClOrdID`、`UniqueOrigOrderID`）；**必须包含 `StepId` 列**作为行键。
 - 每行是一条完整的步骤数据；执行器按主用例的 `step_id` 在 sheet 中查找同名行。
-- 查找不到 → 该步骤标记 `SkipReason`，执行时记为失败。
+- 查找不到 → 该步骤标记 `SkipReason`，CLI 预检时报告错误。
 - Send 与 Receive 引用同一行：Receive 的期望值即"网关应原样转发/回执该报文"。
 
 **跨文件嵌套**：数据表单元格值以 `@` 开头表示引用另一个数据文件，**由写法直接区分对象与数组**：
@@ -149,7 +149,7 @@ parts.csv:  StepId,PlatformID
 - **第一个 sheet 为用例表**：与 CSV 主文件相同的 10 列表头与填法（`case_id` 非空开新用例）；
 - **其余 sheet 为数据表**：sheet 名即 `test_data` 引用值，首行为字段表头（必须含 `StepId` 列），行按 `StepId` 查找——与 CSV 的数据 sheet 文件布局一致。
 
-约定与容错：尾随空单元格自动补空；全空行跳过；引用不存在的数据 sheet 时该步骤保留并标记 `SkipReason`（执行时记为失败）；旧版 `.xls` 二进制格式不支持（用 excelize 另存为 `.xlsx`）。示例见 `pkg/testcase/testdata/risk_test_case.xlsx`。
+约定与容错：尾随空单元格自动补空；全空行跳过；引用不存在的数据 sheet 时该步骤保留并标记 `SkipReason`（CLI 预检时报告错误）；旧版 `.xls` 二进制格式不支持（用 excelize 另存为 `.xlsx`）。示例见 `pkg/testcase/testdata/risk_test_case.xlsx`。
 
 **跨 sheet 嵌套**：与 CSV 的跨文件嵌套同一约定——数据 sheet 单元格值以 `@` 开头引用同工作簿的另一个数据 sheet：`@parts` 对象（恰好 1 行）、`@parts[]` 对象数组（全部行），递归 + 环检测。
 

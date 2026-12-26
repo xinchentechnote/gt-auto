@@ -144,12 +144,16 @@ func parseCaseRows(rows [][]string, loadSheet sheetLoader) ([]*TestCase, error) 
 			return nil, fmt.Errorf("step %q appears before the first case_id", record[2])
 		}
 
+		verify := strings.ToUpper(strings.TrimSpace(record[6]))
+		if verify != "" && verify != "Y" && verify != "N" {
+			return nil, fmt.Errorf("case %q step %q: invalid verify_required %q (expected Y, N or empty)", currentCase.CaseID, record[2], record[6])
+		}
 		step := TestStep{
 			StepID:         record[2],
 			SleepMs:        record[3],
 			StepDesc:       record[4],
 			ActionType:     record[5],
-			VerifyRequired: strings.EqualFold(strings.TrimSpace(record[6]), "Y"),
+			VerifyRequired: verify == "Y",
 			TestTool:       record[7],
 			MsgType:        record[8],
 			TestData:       record[9],

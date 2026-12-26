@@ -15,6 +15,7 @@ func TestLoadTestCasesRejectsMissingWork(t *testing.T) {
 		{"empty.json", `{"cases":[]}`, "no test cases"},
 		{"mixed.json", `{"cases":[{"steps":[{"actionType":"Send"}]},{"caseId":"empty","steps":[]}]}`, `case 2 ("empty")`},
 		{"header.csv", header, "no test cases"},
+		{"verify.csv", header + "c1,,s1,0,d,Receive,Yes,tool,1,data\n", "invalid verify_required"},
 		{"orphan.csv", header + ",,s1,0,d,Send,N,tool,1,data\nc2,,s2,0,d,Send,N,tool,1,data\n", "before the first case_id"},
 		{"bad.csv", "\"missing quote", "read case header"},
 	} {

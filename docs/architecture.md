@@ -151,6 +151,7 @@ sequenceDiagram
 
     M->>M: LoadTestCases(casePath)  解析 CSV 用例
     M->>M: ParseConfig(configPath)  解析 TOML 配置
+    M->>E: Preflight(config, cases) 离线检查，失败或指定 --check 时直接退出
     M->>E: NewCaseExecutor(config, cases)
     M->>E: Execute()
     E->>E: initSimulator：启动 auto_start=true 的模拟器

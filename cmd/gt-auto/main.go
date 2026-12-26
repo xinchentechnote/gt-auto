@@ -28,7 +28,14 @@ func main() {
 	})
 	log.SetReportCaller(true)
 	log.SetLevel(log.InfoLevel)
-	app := &cli.App{
+	if err := newApp().Run(os.Args); err != nil {
+		log.Error(err)
+		os.Exit(1)
+	}
+}
+
+func newApp() *cli.App {
+	return &cli.App{
 		Name:  "gt-auto",
 		Usage: "CLI tool for gateway automation testing",
 		Flags: []cli.Flag{
@@ -40,6 +47,8 @@ func main() {
 				Name:     "config",
 				Usage:    "Path to the configuration file",
 				Required: true,
+			}, &cli.BoolFlag{
+				Name: "check", Usage: "Validate config and cases without network access or reports",
 			}, &cli.StringSliceFlag{
 				Name:  "report",
 				Usage: "Report file(s) to write; format follows the extension (.json or .html); repeatable, empty disables",
@@ -59,7 +68,13 @@ func main() {
 			if err != nil {
 				return fmt.Errorf("failed to parse config: %w", err)
 			}
-			gwAutoConfig.InitConfigMap()
+			if err := executor.Preflight(*gwAutoConfig, cases); err != nil {
+				return fmt.Errorf("preflight failed: %w", err)
+			}
+			if c.Bool("check") {
+				log.Infof("Preflight passed: %d case(s), %d simulator(s)", len(cases), len(gwAutoConfig.Simulators))
+				return nil
+			}
 
 			caseExecutor := executor.NewCaseExecutor(*gwAutoConfig, cases)
 			summary := caseExecutor.Execute()
@@ -82,8 +97,4 @@ func main() {
 		},
 	}
 
-	if err := app.Run(os.Args); err != nil {
-		log.Error(err)
-		os.Exit(1)
-	}
 }
