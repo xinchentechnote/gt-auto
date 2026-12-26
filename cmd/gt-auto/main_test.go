@@ -69,3 +69,20 @@ func TestCheckExampleSuites(t *testing.T) {
 		})
 	}
 }
+
+func TestPreflightRejectsUnknownMessageFields(t *testing.T) {
+	dir := t.TempDir()
+	cfg := "../../pkg/config/testdata/gw-auto-risk.toml"
+	cases := map[string]string{
+		"inline.json": `{"cases":[{"caseId":"order","steps":[{"stepId":"s1","actionType":"Receive","testTool":"risk_bin_oms_1","msgType":100101,"testData":{"Prcie":"42"}}]}]}`,
+		"sheet.csv":   "case_id,case_title,step_id,sleep_ms,step_desc,action_type,verify_required,test_tool,msg_type,test_data\norder,,s1,,,Send,N,risk_bin_oms_1,100101,order_data\n",
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "order_data.csv"), []byte("StepId,Prcie\ns1,42\n"), 0600))
+	for name, content := range cases {
+		path := filepath.Join(dir, name)
+		require.NoError(t, os.WriteFile(path, []byte(content), 0600))
+		err := newApp().Run([]string{"gt-auto", "--config", cfg, "--casePath", path, "--check"})
+		require.ErrorContains(t, err, `case 1 ("order"), step 1 ("s1")`)
+		require.ErrorContains(t, err, "Prcie")
+	}
+}

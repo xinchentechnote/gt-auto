@@ -39,7 +39,7 @@ Run a test case (see the shipped samples under `pkg/testcase/testdata/` and `pkg
 # (JSON/HTML) and may be repeated (default gt-auto-report.json, empty disables)
 ```
 
-The CLI checks simulator settings, step references, actions, delays and message conversion before starting simulators. Add `--check` to the command above for offline validation only. It exits with 0 on success and 1 on failure. Check-only runs and failed preflight checks leave reports untouched. Preflight does not verify connectivity, gateway responses or unknown message fields.
+The CLI checks simulator settings, step references, actions, delays and message conversion before starting simulators. Add `--check` to the command above for offline validation only. It exits with 0 on success and 1 on failure. Check-only runs and failed preflight checks leave reports untouched. Message field names are case-sensitive. Unknown fields in messages, nested objects and lists fail preflight. Connectivity and gateway responses are checked only during execution.
 
 A test case CSV orchestrates steps against simulators defined in the TOML config. A typical flow is four steps: OMS sends a new order, TGW receives and verifies it, TGW sends the confirmation, OMS receives and verifies it. See the [design doc](docs/design.md) for the full format spec.
 

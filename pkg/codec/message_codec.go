@@ -1,11 +1,15 @@
 package codec
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/xinchentechnote/fin-proto-runtime-bin-go/codec"
 )
@@ -50,41 +54,60 @@ type MessageCodec interface {
 	Decode([]byte) (interface{}, codec.BinaryCodec, error)
 }
 
-// ConvertMapToStruct converts a map to a struct.
-func ConvertMapToStruct(data map[string]interface{}, target interface{}) error {
+// ConvertMapToStruct matches input keys exactly against exported fields and
+// their JSON names. StepId identifies sheet rows, MsgType selects the message.
+func ConvertMapToStruct(data map[string]any, target any) error {
 	v := reflect.ValueOf(target)
-	if v.Kind() != reflect.Pointer || v.IsNil() {
+	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Struct {
 		return fmt.Errorf("target must be a non-nil pointer to struct")
 	}
-	v = v.Elem()
-	t := v.Type()
+	return fillStruct(data, v.Elem(), true)
+}
 
+func fillStruct(data map[string]any, dst reflect.Value, root bool) error {
+	t := dst.Type()
+	fields := make(map[string]int, t.NumField())
 	for i := 0; i < t.NumField(); i++ {
-		field := t.Field(i)
-		fieldValue := v.Field(i)
-
-		// 使用 JSON tag，如果有的话
-		jsonKey := field.Tag.Get("json")
-		if jsonKey == "" {
-			jsonKey = field.Name
+		f := t.Field(i)
+		if !f.IsExported() {
+			continue
 		}
-
-		raw, ok := data[jsonKey]
+		key, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if key == "-" {
+			continue
+		}
+		if key == "" {
+			key = f.Name
+		}
+		fields[key] = i
+	}
+	keys := slices.Sorted(maps.Keys(data))
+	var unknown []string
+	for _, key := range keys {
+		if _, ok := fields[key]; !ok && key != "StepId" && !(root && key == "MsgType") {
+			unknown = append(unknown, key)
+		}
+	}
+	if len(unknown) > 0 {
+		return fmt.Errorf("unknown fields for %s: %q", t, unknown)
+	}
+	for _, key := range keys {
+		i, ok := fields[key]
 		if !ok {
 			continue
 		}
-
-		if !fieldValue.CanSet() {
-			continue
+		field := dst.Field(i)
+		typ := field.Type()
+		// SZSE initializes ApplExtend from ApplID before filling its fields.
+		if typ.Kind() == reflect.Interface && !field.IsNil() {
+			typ = field.Elem().Type()
 		}
-
-		converted, err := convertValue(raw, field.Type)
+		converted, err := convertValue(data[key], typ)
 		if err != nil {
-			return fmt.Errorf("field '%s': %w", field.Name, err)
+			return fmt.Errorf("field '%s': %w", key, err)
 		}
-		fieldValue.Set(converted)
+		field.Set(converted)
 	}
-
 	return nil
 }
 
@@ -125,14 +148,14 @@ func convertValue(input interface{}, targetType reflect.Type) (reflect.Value, er
 		// 支持嵌套 struct（递归）
 		if m, ok := input.(map[string]interface{}); ok {
 			val := reflect.New(targetType).Elem()
-			err := ConvertMapToStruct(m, val.Addr().Interface())
+			err := fillStruct(m, val, false)
 			return val, err
 		}
 	case reflect.Pointer:
 		// 支持嵌套指针 struct（如 []*PartitionReport 的元素）
-		if m, ok := input.(map[string]interface{}); ok {
+		if m, ok := input.(map[string]interface{}); ok && targetType.Elem().Kind() == reflect.Struct {
 			val := reflect.New(targetType.Elem())
-			if err := ConvertMapToStruct(m, val.Interface()); err != nil {
+			if err := fillStruct(m, val.Elem(), false); err != nil {
 				return reflect.Value{}, err
 			}
 			return val, nil
@@ -142,10 +165,10 @@ func convertValue(input interface{}, targetType reflect.Type) (reflect.Value, er
 		// 非数组输入交给 JSON 解码 fallback
 		if arr, ok := input.([]interface{}); ok {
 			out := reflect.MakeSlice(targetType, 0, len(arr))
-			for _, item := range arr {
+			for i, item := range arr {
 				element, err := convertValue(item, targetType.Elem())
 				if err != nil {
-					return reflect.Value{}, fmt.Errorf("element: %w", err)
+					return reflect.Value{}, fmt.Errorf("element[%d]: %w", i, err)
 				}
 				out = reflect.Append(out, element)
 			}
@@ -154,12 +177,14 @@ func convertValue(input interface{}, targetType reflect.Type) (reflect.Value, er
 	}
 
 	// 默认处理为 JSON 解码
-	bytes, err := json.Marshal(input)
+	raw, err := json.Marshal(input)
 	if err != nil {
 		return reflect.Value{}, err
 	}
 	val := reflect.New(targetType).Interface()
-	if err := json.Unmarshal(bytes, val); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(val); err != nil {
 		return reflect.Value{}, err
 	}
 	return reflect.ValueOf(val).Elem(), nil
