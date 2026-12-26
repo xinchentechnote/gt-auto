@@ -46,6 +46,18 @@ func TestJSONCaseParserNumbersAndErrors(t *testing.T) {
 		assert.ErrorContains(t, err, "failed to parse JSON case file")
 	})
 
+	t.Run("trailing input", func(t *testing.T) {
+		path := write("extra.json", `{"cases":[]} {}`)
+		_, err := (&JSONCaseParser{FilePath: path}).Parse()
+		assert.ErrorContains(t, err, "unexpected trailing data")
+	})
+
+	t.Run("fractional sleep", func(t *testing.T) {
+		path := write("fraction.json", `{"cases":[{"steps":[{"sleepMs":1.5}]}]}`)
+		_, err := (&JSONCaseParser{FilePath: path}).Parse()
+		assert.ErrorContains(t, err, "sleepMs")
+	})
+
 	t.Run("wrong sleepMs type", func(t *testing.T) {
 		path := write("wrong_sleep.json", `{"cases": [{"caseId": "c1", "steps": [
 			{"stepId": "s1", "sleepMs": [1], "actionType": "Send", "testTool": "t", "msgType": "1"}

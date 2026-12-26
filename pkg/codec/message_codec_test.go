@@ -68,6 +68,8 @@ func TestCodecInvalidMsgTypeReturnsError(t *testing.T) {
 	}{
 		{"missing", map[string]interface{}{"ClOrdID": "1"}, "missing MsgType"},
 		{"non-string", map[string]interface{}{"MsgType": 123}, "must be a string"},
+		{"negative", map[string]interface{}{"MsgType": "-1"}, "invalid MsgType"},
+		{"overflow", map[string]interface{}{"MsgType": "4294967296"}, "invalid MsgType"},
 		{"non-numeric", map[string]interface{}{"MsgType": "abc"}, "invalid MsgType"},
 	}
 	for cname, c := range codecs {

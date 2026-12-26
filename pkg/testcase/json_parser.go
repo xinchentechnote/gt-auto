@@ -3,8 +3,9 @@ package testcase
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
-	"strconv"
+	"strings"
 )
 
 // JSONCaseParser implements the CaseParser interface for JSON files.
@@ -41,13 +42,21 @@ type jsonStep struct {
 
 // Parse parses a JSON case file and returns the test cases.
 func (p *JSONCaseParser) Parse() ([]*TestCase, error) {
-	data, err := os.ReadFile(p.FilePath)
+	f, err := os.Open(p.FilePath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read case file: %w", err)
 	}
+	defer func() { _ = f.Close() }()
+	dec := json.NewDecoder(f)
+	// Keep protocol integers exact, including numbers inside nested testData.
+	dec.UseNumber()
 	var file jsonTestDataFile
-	if err := json.Unmarshal(data, &file); err != nil {
+	if err := dec.Decode(&file); err != nil {
 		return nil, fmt.Errorf("failed to parse JSON case file %s: %w", p.FilePath, err)
+	}
+
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, fmt.Errorf("failed to parse JSON case file %s: unexpected trailing data", p.FilePath)
 	}
 
 	var cases []*TestCase
@@ -93,8 +102,11 @@ func anyToString(v any) (string, error) {
 		return "", nil
 	case string:
 		return t, nil
-	case float64:
-		return strconv.FormatFloat(t, 'f', -1, 64), nil
+	case json.Number:
+		if strings.ContainsAny(t.String(), ".eE") {
+			return "", fmt.Errorf("expected a decimal integer, got %q", t)
+		}
+		return t.String(), nil
 	default:
 		return "", fmt.Errorf("must be a string or a number, got %T", v)
 	}

@@ -115,6 +115,8 @@ parts.csv:  StepId,PlatformID
 
 ### 3.3 JSON 用例格式（.json，数据内联）
 
+协议整数字段按目标类型的位宽校验。JSON 中请使用十进制整数或整数字符串，数值形式的 `msgType` 和 `sleepMs` 也应使用十进制整数。小数和科学计数法（包括 `1.0`、`1e3`）会报错。JSON 解析保留完整整数精度。使用 Excel 时请将长编号存为文本，避免表格软件在保存前舍入。
+
 与 CSV 等价的替代格式：`testData` 对象直接内联在每个步骤里，**无需独立的数据 sheet 文件**，适合程序化生成用例。字段名与 CSV 列一一对应（驼峰式）；`msgType`/`sleepMs` 接受字符串或数字；`verifyRequired` 为布尔。示例见 `pkg/testcase/testdata/risk_test_case.json`：
 
 ```json

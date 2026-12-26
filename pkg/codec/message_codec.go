@@ -26,7 +26,7 @@ func msgTypeFromMap(message map[string]interface{}) (uint32, error) {
 	if !ok {
 		return 0, fmt.Errorf("MsgType must be a string, got %T", raw)
 	}
-	msgType, err := strconv.Atoi(str)
+	msgType, err := strconv.ParseUint(str, 10, 32)
 	if err != nil {
 		return 0, fmt.Errorf("invalid MsgType %q: %w", str, err)
 	}
@@ -92,8 +92,10 @@ func convertValue(input interface{}, targetType reflect.Type) (reflect.Value, er
 	switch targetType.Kind() {
 	case reflect.String:
 		switch v := input.(type) {
+		case json.Number:
+			return reflect.ValueOf(v.String()).Convert(targetType), nil
 		case string:
-			return reflect.ValueOf(v), nil
+			return reflect.ValueOf(v).Convert(targetType), nil
 		case float64:
 			return reflect.ValueOf(strconv.FormatFloat(v, 'f', -1, 64)), nil
 		case int:
@@ -101,37 +103,9 @@ func convertValue(input interface{}, targetType reflect.Type) (reflect.Value, er
 		default:
 			return reflect.Value{}, fmt.Errorf("cannot convert %T to string", input)
 		}
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		var i int64
-		switch v := input.(type) {
-		case float64:
-			i = int64(v)
-		case string:
-			n, err := strconv.ParseInt(v, 10, 64)
-			if err != nil {
-				return reflect.Value{}, err
-			}
-			i = n
-		default:
-			return reflect.Value{}, fmt.Errorf("cannot convert %T to int", input)
-		}
-		return reflect.ValueOf(i).Convert(targetType), nil
-
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		var i uint64
-		switch v := input.(type) {
-		case float64:
-			i = uint64(v)
-		case string:
-			n, err := strconv.ParseUint(v, 10, 64)
-			if err != nil {
-				return reflect.Value{}, err
-			}
-			i = n
-		default:
-			return reflect.Value{}, fmt.Errorf("cannot convert %T to uint", input)
-		}
-		return reflect.ValueOf(i).Convert(targetType), nil
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return convertInteger(input, targetType)
 
 	case reflect.Bool:
 		switch v := input.(type) {
@@ -189,4 +163,39 @@ func convertValue(input interface{}, targetType reflect.Type) (reflect.Value, er
 		return reflect.Value{}, err
 	}
 	return reflect.ValueOf(val).Elem(), nil
+}
+
+// convertInteger parses at the destination width so narrowing cannot wrap.
+func convertInteger(input any, target reflect.Type) (reflect.Value, error) {
+	var text string
+	switch v := input.(type) {
+	case string:
+		text = v
+	case json.Number:
+		text = v.String()
+	case float64:
+		// Callers using the default JSON decoder may already have lost digits.
+		if v <= -(1<<53) || v >= 1<<53 {
+			return reflect.Value{}, fmt.Errorf("unsafe float64 %v for %s: use a decimal string or json.Number", v, target)
+		}
+		text = strconv.FormatFloat(v, 'f', -1, 64)
+	default:
+		return reflect.Value{}, fmt.Errorf("cannot convert %T to %s", input, target)
+	}
+
+	out := reflect.New(target).Elem()
+	if out.CanInt() {
+		n, err := strconv.ParseInt(text, 10, target.Bits())
+		if err != nil {
+			return reflect.Value{}, fmt.Errorf("invalid %s: %w", target, err)
+		}
+		out.SetInt(n)
+	} else {
+		n, err := strconv.ParseUint(text, 10, target.Bits())
+		if err != nil {
+			return reflect.Value{}, fmt.Errorf("invalid %s: %w", target, err)
+		}
+		out.SetUint(n)
+	}
+	return out, nil
 }
