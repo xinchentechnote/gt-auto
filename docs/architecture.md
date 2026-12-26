@@ -152,9 +152,9 @@ sequenceDiagram
     M->>M: LoadTestCases(casePath)  解析 CSV 用例
     M->>M: ParseConfig(configPath)  解析 TOML 配置
     M->>E: NewCaseExecutor(config, cases)
-    E->>E: initSimulator：启动 auto_start=true 的模拟器
-    E->>S: waitReady() 轮询就绪（10ms 间隔, 5s 超时）
     M->>E: Execute()
+    E->>E: initSimulator：启动 auto_start=true 的模拟器
+    E->>S: startAndWait() 轮询就绪（10ms 间隔, 5s 超时）
     loop 每个用例的每个步骤
         alt ActionType = Send
             E->>S: getOrStartSimulator（惰性启动非 auto_start 模拟器）
@@ -167,13 +167,15 @@ sequenceDiagram
         end
         E->>E: 结果写入 TestCase.ValidateResults（通过/差异/步骤错误）
     end
-    E-->>M: RunSummary{Cases, Steps, Passed, Failed}
     E->>E: showResult：逐用例打印结果与差异表格
+    E->>S: Close() 释放本轮模拟器
+    E-->>M: RunSummary{Cases, Steps, Passed, Failed}
     M->>M: FailedSteps > 0 ? exit(1) : exit(0)
 ```
 
 关键语义：
 
+- **执行范围**：构造执行器不占用网络资源。每次 `Execute` 创建本轮模拟器，清空上一轮步骤结果，返回前关闭模拟器。启动错误由引用该模拟器的步骤报告，同一轮不反复重试。支持串行重复执行。
 - **模拟器生命周期**：`auto_start = true`（典型为 tgw）在 `initSimulator` 预启动并等待就绪；`auto_start = false`（典型为 oms）在步骤首次引用时由 `getOrStartSimulator` 惰性启动。就绪 = OMS 完成拨号 / TGW 完成 listener 绑定。
 - **Send 步骤**：`TestDatas` 注入 `MsgType` 后整体交给 codec 编码发送；发送失败记录为步骤错误。
 - **Receive 步骤**：先用同一份 `TestDatas` 构造**期望值**（假设网关原样转发/回执），再从队列取实际报文；线上 `MsgType` 与步骤期望不符 → 步骤失败并给出 `received MsgType X, expected Y`；`VerifyRequired = Y` 时执行字段级比对。
@@ -186,16 +188,17 @@ sequenceDiagram
 | `receiveLoop` | OmsSimulator | `Start` 成拨号后启动；分帧失败时关闭连接并退出 |
 | accept 循环 | TgwSimulator | `Start` 进入，`Close` 关 listener 后退出 |
 | `handleClient` | TgwSimulator | 每连接一个；读帧失败（断连/错位）即退出并关连接 |
-| stop watcher | TgwSimulator | `Start` 启动，`stopChan` 关闭时关 listener |
+
 
 同步设施：
 
+- TCP 模拟器关闭时广播取消信号，唤醒等待入队的接收协程和等待消息的 `Receive`，并关闭所有活动连接。
 - `frameWriter.mu` 串行化设置写截止时间与写帧操作。网络写入期间释放 `connMu`，允许 `Close` 中断阻塞的写入。TGW 自动应答使用收到会话帧的原连接。
 - `OmsSimulator.connMu`：保护 `conn`（Start 写 / Send、Close 读）。
-- `TgwSimulator.stopMu`：保护 `listener`、`stopChan`（Start 写 / Ready、Close 读写）；`Close` 幂等（未 Start、重复调用均安全）。
-- `TgwSimulator.connMu`：保护最近接受的 `conn`（accept 写 / Send、Close 读写）。
+- `TgwSimulator.stopMu`：保护 `listener`（Start 写 / Ready、Close 读写）；`Close` 幂等（未 Start、重复调用均安全）。
+- `TgwSimulator.connMu`：保护全部活动连接及最近接受的 `conn`（accept 写 / Send、Close 读写）。
 - 接收队列 `chan receivedMessage`：构造时创建、之后只读使用，天然无竞争。
-- executor 与模拟器之间用 **就绪轮询**（`waitReady`，10ms 间隔 / 5s 超时）同步，不依赖 `time.Sleep`。
+- executor 与模拟器之间用 **就绪轮询**（`startAndWait` 同时监听启动错误，10ms 间隔 / 5s 超时）同步，不依赖 `time.Sleep`。
 
 全部测试在 `go test -race` 下运行；历史修复中 race detector 多次抓出真实竞争，是本项目的常规验证手段。
 

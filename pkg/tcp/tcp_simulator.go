@@ -38,9 +38,35 @@ type Simulator[T fin_codec.BinaryCodec] interface {
 	Close() error
 }
 
+// shutdown is a zero-value, one-shot cancellation signal shared by all
+// readers and consumers of one simulator. Only the signal channel is closed.
+type shutdown struct {
+	init sync.Once
+	stop sync.Once
+	ch   chan struct{}
+}
+
+func (s *shutdown) done() <-chan struct{} {
+	s.init.Do(func() { s.ch = make(chan struct{}) })
+	return s.ch
+}
+func (s *shutdown) cancel() {
+	s.done()
+	s.stop.Do(func() { close(s.ch) })
+}
+func (s *shutdown) closed() bool {
+	select {
+	case <-s.done():
+		return true
+	default:
+		return false
+	}
+}
+
 // OmsSimulator simulates the OMS client
 type OmsSimulator[T fin_codec.BinaryCodec] struct {
 	ServerAddress string
+	shutdown      shutdown
 	connMu        sync.Mutex
 	writer        frameWriter
 	conn          net.Conn
@@ -59,7 +85,8 @@ type TgwSimulator[T fin_codec.BinaryCodec] struct {
 	ListenAddress string
 	listener      net.Listener
 	stopMu        sync.Mutex
-	stopChan      chan struct{}
+	clients       map[net.Conn]struct{}
+	shutdown      shutdown
 	connMu        sync.Mutex
 	writer        frameWriter
 	// conn is the most recently accepted client connection, used by Send.
@@ -92,6 +119,11 @@ func (sim *OmsSimulator[T]) Start() error {
 
 	}
 	sim.connMu.Lock()
+	if sim.shutdown.closed() || sim.conn != nil {
+		sim.connMu.Unlock()
+		_ = conn.Close()
+		return fmt.Errorf("OMS already started or closed")
+	}
 	sim.conn = conn
 	sim.connMu.Unlock()
 	log.Printf("Connected to TGW server at %s", sim.ServerAddress)
@@ -128,7 +160,7 @@ func (sim *OmsSimulator[T]) SendFromJSON(message map[string]interface{}) error {
 
 // Receive waits up to timeout for the next message from the server.
 func (sim *OmsSimulator[T]) Receive(timeout time.Duration) (T, uint32, error) {
-	return dequeueWithContext[T](sim.queue, timeout)
+	return dequeueWithContext[T](sim.queue, sim.shutdown.done(), timeout)
 }
 
 // Framing failures lose stream alignment. Only skip decode errors after a
@@ -164,7 +196,10 @@ func (sim *OmsSimulator[T]) decodeFrame(data []byte) error {
 		return fmt.Errorf("unexpected msg type %T from codec decode", msgTypeRaw)
 	}
 	log.Printf("Received message type %d: %+v", msgType, msg)
-	sim.queue <- receivedMessage{MsgType: msgType, Body: msg}
+	select {
+	case sim.queue <- receivedMessage{MsgType: msgType, Body: msg}:
+	case <-sim.shutdown.done():
+	}
 
 	return nil
 }
@@ -172,8 +207,10 @@ func (sim *OmsSimulator[T]) decodeFrame(data []byte) error {
 // Close closes the OMSClient connection. Closing the connection also stops
 // the receive loop. It is safe to call before Start.
 func (sim *OmsSimulator[T]) Close() error {
+	sim.shutdown.cancel()
 	sim.connMu.Lock()
 	conn := sim.conn
+	sim.conn = nil
 	sim.connMu.Unlock()
 	if conn == nil {
 		return nil
@@ -200,28 +237,32 @@ func (sim *TgwSimulator[T]) Start() error {
 		return fmt.Errorf("error starting server: %w", err)
 	}
 	sim.stopMu.Lock()
+	if sim.shutdown.closed() || sim.listener != nil {
+		sim.stopMu.Unlock()
+		_ = listener.Close()
+		return fmt.Errorf("TGW already started or closed")
+	}
 	sim.listener = listener
-	sim.stopChan = make(chan struct{})
 	sim.stopMu.Unlock()
 	log.Printf("TGW server started on %s", sim.ListenAddress)
-	go func() {
-		<-sim.stopChan
-		_ = listener.Close()
-	}()
-
 	for {
-		conn, err := sim.listener.Accept()
+		conn, err := listener.Accept()
 		if err != nil {
-			select {
-			case <-sim.stopChan:
-				log.Println("TGW server shutting down.")
+			if sim.shutdown.closed() {
 				return nil
-			default:
-				log.Printf("Accept error: %v", err)
-				continue
 			}
+			return fmt.Errorf("accept client: %w", err)
 		}
 		sim.connMu.Lock()
+		if sim.shutdown.closed() {
+			sim.connMu.Unlock()
+			_ = conn.Close()
+			return nil
+		}
+		if sim.clients == nil {
+			sim.clients = make(map[net.Conn]struct{})
+		}
+		sim.clients[conn] = struct{}{}
 		sim.conn = conn
 		sim.connMu.Unlock()
 		go sim.handleClient(conn)
@@ -230,7 +271,15 @@ func (sim *TgwSimulator[T]) Start() error {
 
 // Handle incoming client connections and put messages in the queue
 func (sim *TgwSimulator[T]) handleClient(conn net.Conn) {
-	defer func() { _ = conn.Close() }()
+	defer func() {
+		_ = conn.Close()
+		sim.connMu.Lock()
+		delete(sim.clients, conn)
+		if sim.conn == conn {
+			sim.conn = nil
+		}
+		sim.connMu.Unlock()
+	}()
 
 	for {
 		data, err := sim.Framer.ReadFrame(conn)
@@ -261,7 +310,10 @@ func (sim *TgwSimulator[T]) handleClient(conn net.Conn) {
 			log.Printf("auto-replied session frame for msg %d", msgType)
 			continue
 		}
-		sim.queue <- receivedMessage{MsgType: msgType, Body: msg}
+		select {
+		case sim.queue <- receivedMessage{MsgType: msgType, Body: msg}:
+		case <-sim.shutdown.done():
+		}
 	}
 }
 
@@ -294,12 +346,12 @@ func (sim *TgwSimulator[T]) SendFromJSON(message map[string]interface{}) error {
 
 // Receive waits up to timeout for the next message from the queue.
 func (sim *TgwSimulator[T]) Receive(timeout time.Duration) (T, uint32, error) {
-	return dequeueWithContext[T](sim.queue, timeout)
+	return dequeueWithContext[T](sim.queue, sim.shutdown.done(), timeout)
 }
 
 // dequeueWithContext receives the next message, waiting at most timeout
 // before giving up so callers cannot block forever on a silent peer.
-func dequeueWithContext[T fin_codec.BinaryCodec](queue <-chan receivedMessage, timeout time.Duration) (T, uint32, error) {
+func dequeueWithContext[T fin_codec.BinaryCodec](queue <-chan receivedMessage, done <-chan struct{}, timeout time.Duration) (T, uint32, error) {
 	var zero T
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
@@ -313,32 +365,35 @@ func dequeueWithContext[T fin_codec.BinaryCodec](queue <-chan receivedMessage, t
 			return zero, received.MsgType, fmt.Errorf("unexpected message body type %T", received.Body)
 		}
 		return body, received.MsgType, nil
+	case <-done:
+		return zero, 0, net.ErrClosed
 	case <-timer.C:
 		return zero, 0, fmt.Errorf("no message received within %s", timeout)
 	}
 }
 
-// Close shuts down the TGWServer and drops the accepted client connection.
-// It is safe to call before Start or twice.
+// Close releases the listener and all accepted connections, including
+// older connections that are no longer the current Send target.
 func (sim *TgwSimulator[T]) Close() error {
+	sim.shutdown.cancel()
 	sim.stopMu.Lock()
-	if sim.stopChan != nil {
-		select {
-		case <-sim.stopChan:
-			// already closed
-		default:
-			close(sim.stopChan)
-		}
-	}
+	listener := sim.listener
+	sim.listener = nil
 	sim.stopMu.Unlock()
-
-	// Closing the client connection unblocks handleClient and any in-flight
-	// reads so goroutines can exit.
+	if listener != nil {
+		_ = listener.Close()
+	}
 	sim.connMu.Lock()
+	clients := sim.clients
+	sim.clients = nil
 	conn := sim.conn
+	sim.conn = nil
 	sim.connMu.Unlock()
-	if conn != nil {
-		_ = conn.Close() // best-effort shutdown; the peer sees the disconnect
+	if _, tracked := clients[conn]; conn != nil && !tracked {
+		_ = conn.Close()
+	}
+	for client := range clients {
+		_ = client.Close()
 	}
 	return nil
 }

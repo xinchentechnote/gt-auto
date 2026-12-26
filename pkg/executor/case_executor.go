@@ -30,6 +30,7 @@ type CaseExecutor struct {
 	Cases          []*testcase.TestCase
 	Config         config.GwAutoConfig
 	simulatorMap   map[string]tcp.Simulator[codec.BinaryCodec]
+	startErrors    map[string]error
 	receiveTimeout time.Duration
 	startedAt      time.Time
 	finishedAt     time.Time
@@ -41,49 +42,61 @@ func NewCaseExecutor(config config.GwAutoConfig, cases []*testcase.TestCase) *Ca
 	if config.ReceiveTimeoutMs > 0 {
 		receiveTimeout = time.Duration(config.ReceiveTimeoutMs) * time.Millisecond
 	}
-	executor := &CaseExecutor{
+	if config.SimulatorMap == nil {
+		config.InitConfigMap()
+	}
+	return &CaseExecutor{
 		Cases:          cases,
 		Config:         config,
 		simulatorMap:   make(map[string]tcp.Simulator[codec.BinaryCodec]),
 		receiveTimeout: receiveTimeout,
 	}
-	executor.initSimulator()
-	return executor
 }
 
 func (e *CaseExecutor) initSimulator() {
-	for _, config := range e.Config.Simulators {
-		if !config.AutoStart {
-			// Started lazily on first use, see getOrStartSimulator.
-			continue
-		}
-		simulator, err := tcp.CreateSimulator[codec.BinaryCodec](config)
-		if nil != err {
-			log.Errorf("Failed to create simulator %s: %v", config.Name, err)
-			continue
-		}
-		go func() {
-			if startErr := simulator.Start(); startErr != nil {
-				log.Errorf("Failed to start simulator %s: %v", config.Name, startErr)
+	for _, cfg := range e.Config.Simulators {
+		if cfg.AutoStart {
+			if _, err := e.getOrStartSimulator(cfg.Name); err != nil {
+				log.Error(err)
 			}
-		}()
-		e.simulatorMap[config.Name] = simulator
-		if err := waitReady(simulator, readyTimeout); err != nil {
-			log.Errorf("Simulator %s: %v", config.Name, err)
 		}
 	}
 }
 
-// waitReady blocks until the simulator reports ready or the timeout elapses.
-func waitReady(simulator tcp.Simulator[codec.BinaryCodec], timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if simulator.Ready() {
+func (e *CaseExecutor) closeSimulators() {
+	for name, sim := range e.simulatorMap {
+		if err := sim.Close(); err != nil {
+			log.Errorf("close simulator %s: %v", name, err)
+		}
+		delete(e.simulatorMap, name)
+	}
+	clear(e.startErrors)
+}
+
+// Start blocks in the TGW accept loop but returns after dialing for OMS.
+// Observe startup errors directly while waiting for readiness.
+func startAndWait(sim tcp.Simulator[codec.BinaryCodec], timeout time.Duration) error {
+	started := make(chan error, 1)
+	go func() { started <- sim.Start() }()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	ticker := time.NewTicker(readyPollInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case err := <-started:
+			if err != nil {
+				return err
+			}
+			started = nil
+		case <-ticker.C:
+		case <-timer.C:
+			return fmt.Errorf("not ready within %s", timeout)
+		}
+		if sim.Ready() {
 			return nil
 		}
-		time.Sleep(readyPollInterval)
 	}
-	return fmt.Errorf("not ready within %s", timeout)
 }
 
 // RunSummary aggregates the outcome of a full test run.
@@ -98,10 +111,13 @@ type RunSummary struct {
 func (e *CaseExecutor) Execute() RunSummary {
 	e.startedAt = time.Now()
 	defer func() { e.finishedAt = time.Now() }()
-	if e.Cases == nil {
+	defer e.closeSimulators()
+	if len(e.Cases) == 0 {
 		return RunSummary{}
 	}
+	e.initSimulator()
 	for i, c := range e.Cases {
+		c.ValidateResults = nil
 		e.executeCase(i, c)
 	}
 
@@ -220,23 +236,29 @@ func (e *CaseExecutor) getOrStartSimulator(testTool string) (tcp.Simulator[codec
 	if simulator, ok := e.simulatorMap[testTool]; ok {
 		return simulator, nil
 	}
+	if err := e.startErrors[testTool]; err != nil {
+		return nil, err
+	}
 	conf, ok := e.Config.SimulatorMap[testTool]
 	if !ok {
 		return nil, fmt.Errorf("test tool %q not found in config simulators", testTool)
 	}
 	simulator, err := tcp.CreateSimulator[codec.BinaryCodec](conf)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create simulator %q: %w", testTool, err)
-	}
-	go func() {
-		if startErr := simulator.Start(); startErr != nil {
-			log.Errorf("Failed to start simulator %s: %v", testTool, startErr)
+	if err == nil {
+		err = startAndWait(simulator, readyTimeout)
+		if err != nil {
+			_ = simulator.Close()
 		}
-	}()
-	e.simulatorMap[testTool] = simulator
-	if err := waitReady(simulator, readyTimeout); err != nil {
-		return nil, fmt.Errorf("simulator %q: %w", testTool, err)
 	}
+	if err != nil {
+		err = fmt.Errorf("simulator %q: %w", testTool, err)
+		if e.startErrors == nil {
+			e.startErrors = make(map[string]error)
+		}
+		e.startErrors[testTool] = err
+		return nil, err
+	}
+	e.simulatorMap[testTool] = simulator
 	return simulator, nil
 }
 

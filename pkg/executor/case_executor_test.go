@@ -41,6 +41,7 @@ func TestInitSimulatorStartsAllSimulators(t *testing.T) {
 	}
 	conf.InitConfigMap()
 	e := NewCaseExecutor(conf, nil)
+	e.initSimulator()
 	if len(e.simulatorMap) != 2 {
 		t.Fatalf("expected 2 simulators, got %d", len(e.simulatorMap))
 	}
@@ -72,6 +73,7 @@ func TestInitSimulatorHonorsAutoStart(t *testing.T) {
 	}
 	conf.InitConfigMap()
 	e := NewCaseExecutor(conf, nil)
+	e.initSimulator()
 	defer func() { _ = e.simulatorMap["tgw_auto"].Close() }()
 
 	if _, ok := e.simulatorMap["tgw_auto"]; !ok {
