@@ -49,7 +49,7 @@
 | 包装错误必须包装**真实原因**，用 `%w` 保持 `errors.Is/As` 链路 | `readBinaryFrame`、`decodeFrame` |
 | 外部输入（CSV、JSON map）不允许裸类型断言，缺失/错型返回明确错误 | `msgTypeFromMap`、`LoadCSVToMap`、用例行长度检查 |
 | 分帧失败（包括超长报文）关闭当前连接并终止其接收循环，单条解码失败仅跳过 | `receiveLoop` / `handleClient` |
-| 步骤无法执行 ≠ 静默跳过：一律 `AddStepError` 落入报告 | `executeStep` 全部分支；解析器对无法构建的步骤保留并标记 `SkipReason`，由执行器记为失败 |
+| 每个步骤都由 `executeStep` 统一记录，执行错误计入失败 | `executeStep` 全部分支；解析器对无法构建的步骤保留并标记 `SkipReason`，由执行器记为失败 |
 
 ### D7. 测试数据按 sheet 缓存
 
@@ -59,7 +59,7 @@
 ### D8. 失败必须可见
 
 - 模拟器创建失败：init 阶段 Error 日志 + 惰性路径让步骤失败。
-- 测试数据无法加载：解析阶段 Warn + 跳过该步骤（步骤缺失会在结果中表现为步骤数少于预期）。
+- 测试数据无法加载：解析阶段记录 `SkipReason`，执行时保留该步骤并报告失败。
 - 未知 ActionType / 工具名不在配置：步骤失败，错误信息包含实际值（如 `test tool "xxx" not found in config simulators`）。
 
 ## 3. 测试用例格式规范

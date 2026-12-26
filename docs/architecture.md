@@ -179,7 +179,7 @@ sequenceDiagram
 - **模拟器生命周期**：`auto_start = true`（典型为 tgw）在 `initSimulator` 预启动并等待就绪；`auto_start = false`（典型为 oms）在步骤首次引用时由 `getOrStartSimulator` 惰性启动。就绪 = OMS 完成拨号 / TGW 完成 listener 绑定。
 - **Send 步骤**：`TestDatas` 注入 `MsgType` 后整体交给 codec 编码发送；发送失败记录为步骤错误。
 - **Receive 步骤**：先用同一份 `TestDatas` 构造**期望值**（假设网关原样转发/回执），再从队列取实际报文；线上 `MsgType` 与步骤期望不符 → 步骤失败并给出 `received MsgType X, expected Y`；`VerifyRequired = Y` 时执行字段级比对。
-- **失败语义**（防“假通过”）：所有无法执行的步骤（模拟器缺失/创建失败、发送失败、接收超时、MsgType 不符、未知 ActionType）都通过 `TestCase.AddStepError` 记录为失败结果，`StepValidateResult.Error` 携带原因。
+- **失败语义**（防“假通过”）：所有无法执行的步骤（模拟器缺失/创建失败、发送失败、接收超时、MsgType 不符、未知 ActionType）都由 `executeStep` 统一记录为失败结果，`StepValidateResult.Error` 携带原因。
 
 ## 5. 并发模型
 
@@ -218,10 +218,11 @@ sequenceDiagram
 
 ## 7. 结果与退出码
 
-- 每个步骤产生一条 `StepValidateResult`：`Passed`（比对通过）、`Detail`（`CompareResult`：字段级 `Diffs` + 文本 `DiffInfo`）、`Error`（步骤无法执行的原因）。
+- 每个步骤按执行顺序产生一条 `StepValidateResult`，包括成功的 Send 和仅检查消息类型的 Receive。报告记录动作、模拟器、耗时（含按需启动及步骤等待）、是否执行字段比对，以及 `Passed`（步骤通过）、`Detail`（`CompareResult`：字段级 `Diffs` + 文本 `DiffInfo`）、`Error`（步骤无法执行的原因）。
 - `showResult` 逐用例输出：✅ 通过 / ❌ 比对差异（表格：Path/Expected/Actual）/ ❌ 步骤错误（原因）。
 - `--report` 参数控制报告落盘：**按文件扩展名选择格式**（`.json` 缩进 JSON、`.html`/`.htm` 自包含 HTML 页面），可重复传多份同时输出，默认 `gt-auto-report.json`，传空禁用。报告包含运行起止时间/耗时、汇总计数、每个用例下每条步骤结果（通过、执行错误原因、字段级差异），供归档与 CI 产物上传。
-- `RunSummary{TotalCases, TotalSteps, PassedSteps, FailedSteps}` 打印到日志；`FailedSteps > 0` 时进程以 **exit code 1** 结束，CI 可直接判定结果。
+- `RunSummary{TotalCases, TotalSteps, PassedSteps, FailedSteps, FieldChecks}` 打印到日志；`FailedSteps > 0` 时进程以 **exit code 1** 结束，CI 可直接判定结果。
+- `FieldChecks` 统计实际执行字段比对的步骤数，比对出现差异也计入。消息类型不符、接收超时等在比对前失败的步骤不计入。
 - 配置/用例加载失败：错误经 cli 输出并以非零码退出（不 panic）。
 
 ## 8. 依赖

@@ -19,10 +19,7 @@ type Report struct {
 	Cases      []CaseReport `json:"cases"`
 }
 
-// CaseReport holds the results of one test case. Steps lists only the steps
-// that produced a recorded result (a failed Send or a Receive step with
-// verification or an execution error); Send steps that succeeded have no
-// result and are therefore absent.
+// CaseReport records every executed step in execution order.
 type CaseReport struct {
 	CaseID    string       `json:"caseId"`
 	CaseTitle string       `json:"caseTitle"`
@@ -32,9 +29,13 @@ type CaseReport struct {
 
 // StepReport holds the result of a single step.
 type StepReport struct {
-	Index  int    `json:"index"`
-	StepID string `json:"stepId"`
-	Passed bool   `json:"passed"`
+	Index          int    `json:"index"`
+	ActionType     string `json:"actionType"`
+	TestTool       string `json:"testTool"`
+	DurationMs     int64  `json:"durationMs"`
+	FieldsCompared bool   `json:"fieldsCompared"`
+	StepID         string `json:"stepId"`
+	Passed         bool   `json:"passed"`
 	// Error is non-empty when the step could not execute.
 	Error string       `json:"error,omitempty"`
 	Diffs []DiffReport `json:"diffs,omitempty"`
@@ -68,10 +69,14 @@ func (e *CaseExecutor) BuildReport() Report {
 				caseReport.Passed = false
 			}
 			step := StepReport{
-				Index:  result.Index,
-				StepID: result.StepID,
-				Passed: result.Passed,
-				Error:  result.Error,
+				Index:          result.Index,
+				ActionType:     result.ActionType,
+				TestTool:       result.TestTool,
+				DurationMs:     result.DurationMs,
+				FieldsCompared: result.FieldsCompared,
+				StepID:         result.StepID,
+				Passed:         result.Passed,
+				Error:          result.Error,
 			}
 			for _, diff := range result.Detail.Diffs {
 				step.Diffs = append(step.Diffs, DiffReport{

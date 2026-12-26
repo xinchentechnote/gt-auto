@@ -41,7 +41,8 @@ const htmlReportTemplate = `<!DOCTYPE html>
 <p class="meta">开始 {{.StartedAt.Format "2006-01-02 15:04:05"}} · 结束 {{.FinishedAt.Format "2006-01-02 15:04:05"}} · 耗时 {{.DurationMs}} ms</p>
 <div class="cards">
   <div class="card"><div class="num">{{.Summary.TotalCases}}</div><div class="label">用例</div></div>
-  <div class="card"><div class="num">{{.Summary.TotalSteps}}</div><div class="label">步骤结果</div></div>
+  <div class="card"><div class="num">{{.Summary.TotalSteps}}</div><div class="label">步骤总数</div></div>
+  <div class="card"><div class="num">{{.Summary.FieldChecks}}</div><div class="label">字段比对步骤</div></div>
   <div class="card passed"><div class="num">{{.Summary.PassedSteps}}</div><div class="label">通过</div></div>
   <div class="card failed"><div class="num">{{.Summary.FailedSteps}}</div><div class="label">失败</div></div>
 </div>
@@ -49,11 +50,15 @@ const htmlReportTemplate = `<!DOCTYPE html>
 <h2>{{if .Passed}}✅{{else}}❌{{end}} {{.CaseID}}{{if .CaseTitle}} — {{.CaseTitle}}{{end}}</h2>
 {{if .Steps}}
 <table>
-  <tr><th>#</th><th>步骤</th><th>结果</th><th>错误 / 差异</th></tr>
+  <tr><th>#</th><th>步骤</th><th>动作</th><th>模拟器</th><th>耗时 (ms)</th><th>字段比对</th><th>结果</th><th>错误 / 差异</th></tr>
   {{range .Steps}}
   <tr{{if not .Passed}} class="step-failed"{{end}}>
     <td>{{.Index}}</td>
     <td>{{.StepID}}</td>
+    <td>{{.ActionType}}</td>
+    <td>{{.TestTool}}</td>
+    <td>{{.DurationMs}}</td>
+    <td>{{if .FieldsCompared}}已执行{{else}}—{{end}}</td>
     <td>{{if .Passed}}✅{{else}}❌{{end}}</td>
     <td>{{if .Error}}<div class="err">{{.Error}}</div>{{end}}
       {{if .Diffs}}
@@ -68,7 +73,7 @@ const htmlReportTemplate = `<!DOCTYPE html>
   </tr>
   {{end}}
 </table>
-{{else}}<p class="meta">本用例无步骤结果（所有 Send 步骤执行成功且无校验步骤）</p>{{end}}
+{{else}}<p class="meta">本用例无步骤结果</p>{{end}}
 {{end}}
 </body>
 </html>

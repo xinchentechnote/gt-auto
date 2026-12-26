@@ -39,12 +39,16 @@ func (t *TestStep) Validate() validate.CompareResult {
 	return result
 }
 
-// StepValidateResult record validate result for step
+// StepValidateResult records one executed step, with optional field comparison.
 type StepValidateResult struct {
-	Index  int
-	StepID string
-	Passed bool
-	Detail validate.CompareResult
+	Index          int
+	ActionType     string
+	TestTool       string
+	DurationMs     int64
+	FieldsCompared bool
+	StepID         string
+	Passed         bool
+	Detail         validate.CompareResult
 	// Error is non-empty when the step could not execute at all
 	// (e.g. simulator unavailable, send failed, receive timeout).
 	Error string
@@ -61,10 +65,11 @@ type TestCase struct {
 // AddValidateResult collect validate result for test case
 func (t *TestCase) AddValidateResult(index int, stepID string, result validate.CompareResult) {
 	t.ValidateResults = append(t.ValidateResults, StepValidateResult{
-		Index:  index,
-		StepID: stepID,
-		Passed: result.Equal,
-		Detail: result,
+		Index:          index,
+		StepID:         stepID,
+		Passed:         result.Equal,
+		FieldsCompared: true,
+		Detail:         result,
 	})
 }
 

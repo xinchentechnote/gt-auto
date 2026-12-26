@@ -63,8 +63,8 @@ func main() {
 
 			caseExecutor := executor.NewCaseExecutor(*gwAutoConfig, cases)
 			summary := caseExecutor.Execute()
-			log.Infof("Run summary: %d case(s), %d step(s): %d passed, %d failed",
-				summary.TotalCases, summary.TotalSteps, summary.PassedSteps, summary.FailedSteps)
+			log.Infof("Run summary: %d case(s), %d step(s): %d passed, %d failed, %d field comparison(s)",
+				summary.TotalCases, summary.TotalSteps, summary.PassedSteps, summary.FailedSteps, summary.FieldChecks)
 			runReport := caseExecutor.BuildReport()
 			for _, reportPath := range c.StringSlice("report") {
 				if reportPath == "" {

@@ -102,7 +102,8 @@ func startAndWait(sim tcp.Simulator[codec.BinaryCodec], timeout time.Duration) e
 // RunSummary aggregates the outcome of a full test run.
 type RunSummary struct {
 	TotalCases  int
-	TotalSteps  int // steps with a recorded result
+	TotalSteps  int
+	FieldChecks int // steps that actually ran a field comparison, including mismatches
 	PassedSteps int
 	FailedSteps int
 }
@@ -133,6 +134,9 @@ func (e *CaseExecutor) summarize() RunSummary {
 	for _, c := range e.Cases {
 		for _, result := range c.ValidateResults {
 			summary.TotalSteps++
+			if result.FieldsCompared {
+				summary.FieldChecks++
+			}
 			if result.Passed {
 				summary.PassedSteps++
 			} else {
@@ -168,65 +172,73 @@ func (e *CaseExecutor) executeCase(index int, c *testcase.TestCase) {
 
 func (e *CaseExecutor) executeStep(index int, c *testcase.TestCase, step *testcase.TestStep) {
 	log.Infof("Start to execute step: %d, %s\n", index, step.StepID)
+	started := time.Now()
+	comparison, err := e.runStep(step)
+	result := testcase.StepValidateResult{
+		Index:      index,
+		StepID:     step.StepID,
+		ActionType: step.ActionType,
+		TestTool:   step.TestTool,
+		DurationMs: time.Since(started).Milliseconds(),
+		Passed:     err == nil,
+	}
+	if err != nil {
+		result.Error = err.Error()
+		log.Errorf("Step %d-%s failed: %v", index, step.StepID, err)
+	} else if comparison != nil {
+		result.FieldsCompared = true
+		result.Detail = *comparison
+		result.Passed = comparison.Equal
+	}
+	c.ValidateResults = append(c.ValidateResults, result)
+}
+
+// runStep returns a comparison only when field verification actually ran.
+func (e *CaseExecutor) runStep(step *testcase.TestStep) (*validate.CompareResult, error) {
 	if step.SkipReason != "" {
-		err := fmt.Errorf("step skipped: %s", step.SkipReason)
-		log.Error(err)
-		c.AddStepError(index, step.StepID, err)
-		return
+		return nil, fmt.Errorf("step skipped: %s", step.SkipReason)
 	}
 	simulator, err := e.getOrStartSimulator(step.TestTool)
 	if err != nil {
-		log.Errorf("Step %d-%s cannot run: %v", index, step.StepID, err)
-		c.AddStepError(index, step.StepID, err)
-		return
+		return nil, err
 	}
 	sleepBeforeStep(step)
+	data := make(map[string]any, len(step.TestDatas)+1)
+	for k, v := range step.TestDatas {
+		data[k] = v
+	}
+	data["MsgType"] = step.MsgType
 	switch step.ActionType {
 	case "Send":
-		step.TestDatas["MsgType"] = step.MsgType
-		log.Info("Send data: ", step.TestDatas)
-		if err := simulator.SendFromJSON(step.TestDatas); err != nil {
-			log.Errorf("Send failed:%s", err)
-			c.AddStepError(index, step.StepID, fmt.Errorf("send failed: %w", err))
+		if err := simulator.SendFromJSON(data); err != nil {
+			return nil, fmt.Errorf("send failed: %w", err)
 		}
+		return nil, nil
 	case "Receive":
-		step.TestDatas["MsgType"] = step.MsgType
-		expect, err := simulator.GetCodec().JSONToStruct(step.TestDatas)
+		expect, err := simulator.GetCodec().JSONToStruct(data)
 		if err != nil {
-			log.Error("Expect JsonToStruct failed: ", err)
-			c.AddStepError(index, step.StepID, fmt.Errorf("build expected message: %w", err))
-			return
+			return nil, fmt.Errorf("build expected message: %w", err)
 		}
-		step.SetExpect(expect)
 		actual, actualMsgType, err := simulator.Receive(e.receiveTimeout)
 		if err != nil {
-			log.Error("Receive failed: ", err)
-			c.AddStepError(index, step.StepID, fmt.Errorf("receive failed: %w", err))
-			return
+			return nil, fmt.Errorf("receive failed: %w", err)
 		}
 		expectedMsgType, err := strconv.ParseUint(strings.TrimSpace(step.MsgType), 10, 32)
 		if err != nil {
-			c.AddStepError(index, step.StepID, fmt.Errorf("invalid MsgType %q in step", step.MsgType))
-			return
+			return nil, fmt.Errorf("invalid MsgType %q in step", step.MsgType)
 		}
 		if actualMsgType != uint32(expectedMsgType) {
-			log.Errorf("Received MsgType %d, expected %d", actualMsgType, expectedMsgType)
-			c.AddStepError(index, step.StepID,
-				fmt.Errorf("received MsgType %d, expected %d", actualMsgType, expectedMsgType))
-			return
+			return nil, fmt.Errorf("received MsgType %d, expected %d", actualMsgType, expectedMsgType)
 		}
-		if step.VerifyRequired {
-			log.Info("TestData data: ", step.TestDatas)
-			log.Info("Actual data: ", actual)
-			step.SetActual(actual)
-			log.Info("Expected data: ", step.Expect)
-			result := step.Validate()
-			c.AddValidateResult(index, step.StepID, result)
+		if !step.VerifyRequired {
+			return nil, nil
 		}
+		step.SetExpect(expect)
+		step.SetActual(actual)
+		result := step.Validate()
+		return &result, nil
 	default:
-		err := fmt.Errorf("unknown action type: %s", step.ActionType)
-		log.Warn(err)
-		c.AddStepError(index, step.StepID, err)
+		return nil, fmt.Errorf("unknown action type: %s", step.ActionType)
 	}
 }
 

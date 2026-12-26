@@ -53,7 +53,8 @@ func TestRepeatedLoopbackRun(t *testing.T) {
 	for run := range 2 {
 		summary := e.Execute()
 		require.Zero(t, summary.FailedSteps, "%+v", e.BuildReport())
-		require.GreaterOrEqual(t, summary.PassedSteps, 2)
+		require.Equal(t, len(cases[0].Steps), summary.PassedSteps)
+		require.Equal(t, 2, summary.FieldChecks)
 		if run > 0 {
 			require.Equal(t, previous, summary)
 		}
