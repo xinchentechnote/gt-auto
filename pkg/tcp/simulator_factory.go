@@ -2,6 +2,7 @@ package tcp
 
 import (
 	"fmt"
+	"time"
 
 	fin_codec "github.com/xinchentechnote/fin-proto-runtime-bin-go/codec"
 	"github.com/xinchentechnote/gt-auto/pkg/codec"
@@ -26,6 +27,10 @@ func CreateSimulator[T fin_codec.BinaryCodec](config config.SimulatorConfig) (Si
 		}
 		return sim, nil
 	}
+	if config.WriteTimeoutMs < 0 || config.WriteTimeoutMs > (1<<63-1)/int64(time.Millisecond) {
+		return nil, fmt.Errorf("invalid write_timeout_ms for simulator %q: %d", config.Name, config.WriteTimeoutMs)
+	}
+	timeout := time.Duration(config.WriteTimeoutMs) * time.Millisecond
 	framer, err := codec.GetDefaultMessageCodecFactory().GetFramer(config.Protocol)
 	if err != nil {
 		return nil, err
@@ -38,6 +43,7 @@ func CreateSimulator[T fin_codec.BinaryCodec](config config.SimulatorConfig) (Si
 	case "oms":
 		return &OmsSimulator[T]{
 			ServerAddress: config.ServerAddress,
+			writer:        frameWriter{timeout: timeout},
 			queue:         make(chan receivedMessage, receiveQueueCapacity),
 			Codec:         codec,
 			Framer:        framer,
@@ -45,6 +51,7 @@ func CreateSimulator[T fin_codec.BinaryCodec](config config.SimulatorConfig) (Si
 	case "tgw":
 		tgw := &TgwSimulator[T]{
 			ListenAddress: config.ListenAddress,
+			writer:        frameWriter{timeout: timeout},
 			queue:         make(chan receivedMessage, receiveQueueCapacity),
 			Codec:         codec,
 			Framer:        framer,

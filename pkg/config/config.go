@@ -38,13 +38,14 @@ func (c *GwAutoConfig) InitConfigMap() {
 // listen_address, the address to listen on for incoming connections
 // auto_start, whether to start the simulator automatically
 type SimulatorConfig struct {
-	Name          string `toml:"name"`
-	Type          string `toml:"type"`
-	Communication string `toml:"communication"`
-	Protocol      string `toml:"protocol"`
-	ServerAddress string `toml:"server_address"`
-	ListenAddress string `toml:"listen_address"`
-	AutoStart     bool   `toml:"auto_start"`
+	Name           string `toml:"name"`
+	Type           string `toml:"type"`
+	Communication  string `toml:"communication"`
+	Protocol       string `toml:"protocol"`
+	ServerAddress  string `toml:"server_address"`
+	ListenAddress  string `toml:"listen_address"`
+	AutoStart      bool   `toml:"auto_start"`
+	WriteTimeoutMs int64  `toml:"write_timeout_ms"`
 	// ClientID / Token —— fbsdk 模拟器的会话标识与认证凭据（其他类型忽略）
 	ClientID string `toml:"client_id"`
 	Token    string `toml:"token"`

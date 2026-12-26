@@ -190,6 +190,7 @@ sequenceDiagram
 
 同步设施：
 
+- `frameWriter.mu` 串行化设置写截止时间与写帧操作。网络写入期间释放 `connMu`，允许 `Close` 中断阻塞的写入。TGW 自动应答使用收到会话帧的原连接。
 - `OmsSimulator.connMu`：保护 `conn`（Start 写 / Send、Close 读）。
 - `TgwSimulator.stopMu`：保护 `listener`、`stopChan`（Start 写 / Ready、Close 读写）；`Close` 幂等（未 Start、重复调用均安全）。
 - `TgwSimulator.connMu`：保护最近接受的 `conn`（accept 写 / Send、Close 读写）。

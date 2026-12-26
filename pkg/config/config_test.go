@@ -20,6 +20,8 @@ func TestParseConfig(t *testing.T) {
 	assert.NotNil(t, config)
 	assert.Len(t, config.Simulators, 2)
 	assert.Equal(t, 3000, config.ReceiveTimeoutMs)
+	assert.Equal(t, int64(1200), config.Simulators[0].WriteTimeoutMs)
+	assert.Zero(t, config.Simulators[1].WriteTimeoutMs)
 	// Check the first simulator
 	assert.Equal(t, "szse_bin_oms_1", config.Simulators[1].Name)
 	assert.Equal(t, "oms", config.Simulators[1].Type)

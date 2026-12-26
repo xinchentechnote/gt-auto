@@ -164,6 +164,7 @@ name = "szse_bin_tgw_1"        # 必须唯一；与用例的 test_tool 对应
 type = "tgw"                    # oms | tgw
 communication = "tcp"           # 当前仅 tcp（字段保留）
 protocol = "binary-szse"        # binary-risk | binary-szse | binary-sse
+write_timeout_ms = 3000         # 可选，单次 TCP 写入超时（毫秒）
 listen_address = ":9003"        # tgw 必填
 auto_start = true               # true: 随工具启动并等待就绪; false: 首次被用例引用时惰性启动
 
@@ -175,6 +176,8 @@ protocol = "binary-szse"
 server_address = "localhost:9003"  # oms 必填：被测网关监听地址
 auto_start = false
 ```
+
+每个 OMS 或 TGW 模拟器可单独设置 `write_timeout_ms`，缺省或为 0 时使用 5000 毫秒。超时从实际写入开始计算，也适用于 TGW 会话自动应答。写入失败可能留下半帧，因此会关闭对应连接，不自动重发。FBSDK 使用自身的通信机制。
 
 经验配置：tgw 用 `auto_start = true`（先监听，网关才能接入）；oms 用 `auto_start = false`（首次发单时才拨号）。
 

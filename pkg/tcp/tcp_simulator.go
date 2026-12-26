@@ -42,6 +42,7 @@ type Simulator[T fin_codec.BinaryCodec] interface {
 type OmsSimulator[T fin_codec.BinaryCodec] struct {
 	ServerAddress string
 	connMu        sync.Mutex
+	writer        frameWriter
 	conn          net.Conn
 	// queue buffers decoded messages; set at construction (see
 	// CreateSimulator) and never mutated afterwards, so reads are race-free.
@@ -60,6 +61,7 @@ type TgwSimulator[T fin_codec.BinaryCodec] struct {
 	stopMu        sync.Mutex
 	stopChan      chan struct{}
 	connMu        sync.Mutex
+	writer        frameWriter
 	// conn is the most recently accepted client connection, used by Send.
 	conn   net.Conn
 	queue  chan receivedMessage
@@ -108,15 +110,12 @@ func (sim *OmsSimulator[T]) Send(msgType uint32, message fin_codec.BinaryCodec) 
 
 func (sim *OmsSimulator[T]) sendByte(message []byte) error {
 	sim.connMu.Lock()
-	defer sim.connMu.Unlock()
-	if sim.conn == nil {
+	conn := sim.conn
+	sim.connMu.Unlock()
+	if conn == nil {
 		return fmt.Errorf("no connection established")
 	}
-	_, err := sim.conn.Write(message)
-	if err != nil {
-		return fmt.Errorf("failed to send message: %w", err)
-	}
-	return nil
+	return sim.writer.write(conn, message)
 }
 
 func (sim *OmsSimulator[T]) SendFromJSON(message map[string]interface{}) error {
@@ -255,12 +254,12 @@ func (sim *TgwSimulator[T]) handleClient(conn net.Conn) {
 		// 会话级自动应答（协议握手，如 SSE 网关登录 → PlatformState Open）：
 		// 应答后该帧即被会话层消费——不入用例队列，避免污染后续 Receive 步骤
 		if reply, ok := sim.AutoReply[msgType]; ok {
-			if err := sim.sendByte(reply); err != nil {
+			if err := sim.writer.write(conn, reply); err != nil {
 				log.Printf("auto-reply failed (msg %d): %v", msgType, err)
-			} else {
-				log.Printf("auto-replied session frame for msg %d", msgType)
-				continue
+				return
 			}
+			log.Printf("auto-replied session frame for msg %d", msgType)
+			continue
 		}
 		sim.queue <- receivedMessage{MsgType: msgType, Body: msg}
 	}
@@ -277,15 +276,12 @@ func (sim *TgwSimulator[T]) Send(msgType uint32, message fin_codec.BinaryCodec) 
 
 func (sim *TgwSimulator[T]) sendByte(message []byte) error {
 	sim.connMu.Lock()
-	defer sim.connMu.Unlock()
-	if sim.conn == nil {
+	conn := sim.conn
+	sim.connMu.Unlock()
+	if conn == nil {
 		return fmt.Errorf("no client connection established")
 	}
-	_, err := sim.conn.Write(message)
-	if err != nil {
-		return fmt.Errorf("failed to send message: %w", err)
-	}
-	return nil
+	return sim.writer.write(conn, message)
 }
 
 func (sim *TgwSimulator[T]) SendFromJSON(message map[string]interface{}) error {
