@@ -1,7 +1,12 @@
 package config_test
 
 import (
+	"bytes"
+	"os"
+	"path/filepath"
 	"testing"
+
+	log "github.com/sirupsen/logrus"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/xinchentechnote/gt-auto/pkg/config"
@@ -75,4 +80,21 @@ func TestParseFcounterConfig(t *testing.T) {
 
 	config.InitConfigMap()
 	assert.Equal(t, len(config.SimulatorMap), 2)
+}
+
+func TestParseConfigDoesNotLogToken(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	const token = "test-only-token"
+	if err := os.WriteFile(path, []byte("[[simulators]]\ntoken = \""+token+"\"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	defer log.SetOutput(log.StandardLogger().Out)
+	log.SetOutput(&logs)
+	cfg, err := config.ParseConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Equal(t, token, cfg.Simulators[0].Token)
+	assert.NotContains(t, logs.String(), token)
 }

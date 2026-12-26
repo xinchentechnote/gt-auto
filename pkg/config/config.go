@@ -63,6 +63,6 @@ func ParseConfig(filePath string) (*GwAutoConfig, error) {
 		return nil, fmt.Errorf("failed to decode toml: %w", err)
 	}
 
-	log.Info("Parsed config: \n", config.Simulators)
+	log.Infof("Loaded %d simulator(s)", len(config.Simulators))
 	return &config, nil
 }
