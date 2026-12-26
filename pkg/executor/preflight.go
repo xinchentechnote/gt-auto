@@ -105,6 +105,12 @@ func checkStep(step *testcase.TestStep, tools map[string]codec.MessageCodec) err
 	if c == nil {
 		return nil // Invalid simulator already reported above.
 	}
-	_, err := c.JSONToStruct(stepMessage(step))
+	if step.MatchBy != "" && step.ActionType != "Receive" {
+		return fmt.Errorf("matchBy is only valid for Receive")
+	}
+	expected, err := c.JSONToStruct(stepMessage(step))
+	if err == nil && step.MatchBy != "" {
+		_, err = codec.FieldMatch(expected, step.TestDatas, step.MatchBy)
+	}
 	return err
 }

@@ -118,10 +118,16 @@ func (c *sheetCache) expandSheet(sd *sheetData, sheetName string, chain []string
 // Rows follow the testCaseColumns schema; a non-empty first column starts a
 // new case. Steps whose test data cannot be resolved are kept with a
 // SkipReason so the executor records a failure instead of dropping them.
-func parseCaseRows(rows [][]string, loadSheet sheetLoader) ([]*TestCase, error) {
+func parseCaseRows(header []string, rows [][]string, loadSheet sheetLoader) ([]*TestCase, error) {
 	var cases []*TestCase
 	var currentCase *TestCase
 	cache := newSheetCache(loadSheet)
+	matchColumn := -1
+	for i := testCaseColumns; i < len(header); i++ {
+		if strings.TrimSpace(header[i]) == "match_by" {
+			matchColumn = i
+		}
+	}
 
 	for _, record := range rows {
 		if isEmptyRow(record) {
@@ -158,6 +164,9 @@ func parseCaseRows(rows [][]string, loadSheet sheetLoader) ([]*TestCase, error) 
 			MsgType:        record[8],
 			TestData:       record[9],
 		}
+		if matchColumn >= 0 && matchColumn < len(record) {
+			step.MatchBy = strings.TrimSpace(record[matchColumn])
+		}
 		data, err := cache.lookup(step.TestData, step.StepID)
 		if err != nil {
 			// Keep the step but mark it so the executor records a failure -
@@ -189,7 +198,8 @@ func (p *CSVCaseParser) Parse() ([]*TestCase, error) {
 	reader.TrimLeadingSpace = true
 	reader.FieldsPerRecord = -1
 
-	if _, err := reader.Read(); err != nil {
+	header, err := reader.Read()
+	if err != nil {
 		return nil, fmt.Errorf("read case header: %w", err)
 	}
 
@@ -205,7 +215,7 @@ func (p *CSVCaseParser) Parse() ([]*TestCase, error) {
 		rows = append(rows, record)
 	}
 
-	return parseCaseRows(rows, p.loadDataSheet)
+	return parseCaseRows(header, rows, p.loadDataSheet)
 }
 
 // loadDataSheet reads one test data sheet file (<sheet><ext> next to the

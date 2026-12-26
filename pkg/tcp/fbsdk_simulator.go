@@ -10,6 +10,7 @@ package tcp
 import (
 	"errors"
 	"fmt"
+	"net"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -24,7 +25,7 @@ import (
 type FbsdkSimulator struct {
 	cfg      config.SimulatorConfig
 	api      *fbsdk.TraderApi
-	queue    chan *gtcodec.FbsdkMessage
+	events   atomic.Pointer[sdkEvents]
 	ready    atomic.Bool
 	closed   atomic.Bool
 	started  atomic.Bool
@@ -38,7 +39,25 @@ type spiBridge struct {
 	sim *FbsdkSimulator
 }
 
-func (b *spiBridge) OnFrontConnected() { b.sim.ready.Store(true) }
+type sdkEvents struct {
+	inbox   inbox
+	queue   chan receivedMessage
+	retired shutdown
+}
+
+func (b *spiBridge) OnFrontConnected() {
+	s := b.sim
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed.Load() {
+		return
+	}
+	next := &sdkEvents{queue: make(chan receivedMessage, receiveQueueCapacity)}
+	if prev := s.events.Swap(next); prev != nil {
+		prev.retired.cancel()
+	}
+	s.ready.Store(true)
+}
 func (b *spiBridge) OnDisconnected(reason string) {
 	b.sim.ready.Store(false)
 }
@@ -114,8 +133,12 @@ func (b *spiBridge) OnQueryOrderRsp(r *fbsdk.OrderQryRsp) {}
 func (b *spiBridge) OnQueryTradeRsp(r *fbsdk.TradeQryRsp) {}
 
 func (s *FbsdkSimulator) enqueue(m *gtcodec.FbsdkMessage) bool {
+	events := s.events.Load()
+	if events == nil {
+		return false
+	}
 	select {
-	case s.queue <- m:
+	case events.queue <- receivedMessage{MsgType: m.MsgType, Body: m}:
 		return true
 	default:
 		return false
@@ -227,12 +250,19 @@ func (s *FbsdkSimulator) SendFromJSON(message map[string]interface{}) error {
 
 // Receive —— 出队一条 SDK 事件。
 func (s *FbsdkSimulator) Receive(timeout time.Duration) (fin_codec.BinaryCodec, uint32, error) {
-	select {
-	case ev := <-s.queue:
-		return ev, ev.MsgType, nil
-	case <-time.After(timeout):
-		return nil, 0, fmt.Errorf("fbsdk: 接收超时（%s）", timeout)
+	return s.ReceiveMatching(timeout, nil)
+}
+
+func (s *FbsdkSimulator) ReceiveMatching(timeout time.Duration, match MessageMatch) (fin_codec.BinaryCodec, uint32, error) {
+	events := s.events.Load()
+	if events == nil {
+		return nil, 0, net.ErrClosed
 	}
+	body, id, err := receiveFrom[fin_codec.BinaryCodec](&events.inbox, events.queue, events.retired.done(), timeout, match)
+	if events.retired.closed() {
+		return nil, 0, net.ErrClosed
+	}
+	return body, id, err
 }
 
 // GetCodec —— 期望值构造器（字段面）。
@@ -246,6 +276,10 @@ func (s *FbsdkSimulator) Close() error {
 		return nil
 	}
 	s.mu.Lock()
+	s.ready.Store(false)
+	if prev := s.events.Swap(nil); prev != nil {
+		prev.retired.cancel()
+	}
 	api := s.api
 	s.api = nil
 	s.mu.Unlock()
@@ -259,8 +293,7 @@ func (s *FbsdkSimulator) Close() error {
 func init() {
 	FbsdkSimulatorHook = func(config config.SimulatorConfig) (any, error) {
 		return &FbsdkSimulator{
-			cfg:   config,
-			queue: make(chan *gtcodec.FbsdkMessage, 1024),
+			cfg: config,
 		}, nil
 	}
 }

@@ -20,7 +20,7 @@
 ### D2. 泛型模拟器 `Simulator[T fin_codec.BinaryCodec]`
 
 - **决策**：模拟器对报文体类型泛型化（`CreateSimulator[T]`），执行器统一实例化为 `tcp.Simulator[codec.BinaryCodec]`。
-- **后果**：接口返回 `T` 而非 `interface{}`；队列取出的类型断言集中在一处（`dequeueWithContext`）。
+- **后果**：接口返回 `T` 而非 `interface{}`；队列取出的类型断言集中在一处（`receiveFrom`）。
 
 ### D3. 接收队列：带缓冲 channel（替换 goconcurrentqueue）
 
@@ -38,7 +38,7 @@
 ### D5. Receive 对 MsgType 快速失败（而非过滤等待）
 
 - **背景**：早期队列丢弃线上 MsgType，网关回错报文时只能得到一个难懂的整体类型不匹配 diff。
-- **决策**：队列元素携带 MsgType；Receive 返回 `(body, msgType, err)`；执行器比对步骤期望的 MsgType，不符立即记为步骤失败（`received MsgType X, expected Y`）。
+- **决策**：队列元素携带 MsgType；Receive 返回 `(body, msgType, err)`；默认按 FIFO 比对步骤期望的 MsgType，不符立即记为步骤失败（`received MsgType X, expected Y`）。
 - **取舍**：不实现"过滤等待 + 暂存不匹配报文"。当前被测流程是请求/响应式，回错类型本身就是要暴露的缺陷；过滤会引入报文丢弃与乱序语义。若未来需要支持心跳/多路消息，在此处扩展。
 
 ### D6. 错误处理约定
@@ -66,7 +66,7 @@
 
 CSV、Excel 和 JSON 报文对象使用相同的字段规则。字段名按协议结构体的 JSON 名称精确匹配，未指定名称时使用 Go 导出字段名。未知字段即使值为空也会导致预检失败。数据表行键 `StepId` 和顶层的 `MsgType` 是保留元数据。嵌套列表的错误下标从 0 开始。升级时可先运行 `--check` 检查自定义数据表中的备注列和旧协议列。
 
-### 3.1 主用例文件（CSV，UTF-8，首行表头，固定 10 列）
+### 3.1 主用例文件（CSV，UTF-8，首行表头，基础 10 列，可追加匹配列）
 
 | 列 | 字段 | 说明 |
 |---|---|---|
@@ -80,6 +80,7 @@ CSV、Excel 和 JSON 报文对象使用相同的字段规则。字段名按协�
 | 8 | `test_tool` | 模拟器名，必须与配置中的 `name` 一致 |
 | 9 | `msg_type` | 期望的线上消息类型（十进制字符串，如 `100101`、`58`） |
 | 10 | `test_data` | 数据 sheet 名（不含扩展名），工具在同目录找 `<sheet><ext>` 文件 |
+| 11 | `match_by` | 可选，仅用于 Receive。填入一个或多个字段名，如 `ClOrdID`。CSV 中多个字段须用双引号包住整个单元格，如 `"ClOrdID,ExecType"`。 |
 
 示例（`pkg/testcase/testdata/risk_test_case.csv`）：
 
@@ -148,12 +149,24 @@ parts.csv:  StepId,PlatformID
 
 单工作簿承载全部内容，布局与 CSV 完全对应：
 
-- **第一个 sheet 为用例表**：与 CSV 主文件相同的 10 列表头与填法（`case_id` 非空开新用例）；
+- **第一个 sheet 为用例表**：与 CSV 主文件相同的基础列和可选匹配列（`case_id` 非空开新用例）；
 - **其余 sheet 为数据表**：sheet 名即 `test_data` 引用值，首行为字段表头（必须含 `StepId` 列），行按 `StepId` 查找——与 CSV 的数据 sheet 文件布局一致。
 
 约定与容错：尾随空单元格自动补空；全空行跳过；引用不存在的数据 sheet 时该步骤保留并标记 `SkipReason`（CLI 预检时报告错误）；旧版 `.xls` 二进制格式不支持（用 excelize 另存为 `.xlsx`）。示例见 `pkg/testcase/testdata/risk_test_case.xlsx`。
 
 **跨 sheet 嵌套**：与 CSV 的跨文件嵌套同一约定——数据 sheet 单元格值以 `@` 开头引用同工作簿的另一个数据 sheet：`@parts` 对象（恰好 1 行）、`@parts[]` 对象数组（全部行），递归 + 环检测。
+
+### 3.5 按业务字段接收
+
+未设置匹配字段时沿用 FIFO，取队首报文后检查消息类型。需要处理交错回报时，JSON 使用 `matchBy`，CSV 和 Excel 在主表追加 `match_by` 列。例如以下步骤只接受委托 A 的指定回报类型，且不再对其他字段进行全量比对。
+
+```json
+{"stepId":"confirm-A","actionType":"Receive","testTool":"risk_bin_oms_1","msgType":200102,"matchBy":"ClOrdID,ExecType","testData":{"ClOrdID":"A","ExecType":"1"},"verifyRequired":false}
+```
+
+- 消息类型和所有匹配字段必须同时相等。使用协议转换后的值，只支持显式提供的顶层字符串、整数和布尔字段。启用 `verifyRequired` 后，选中报文再做完整字段比对。
+- 取最早命中的一条。未命中的报文按原顺序暂存，可供同一会话的后续步骤（包括 FIFO）读取。查找共用一次接收超时，超时的步骤仍记失败。每个会话最多暂存 1024 条，达到上限且未找到目标时返回错误，后续步骤仍可消费暂存报文。
+- 暂存报文可跨用例保留。重连接管或本轮执行结束时隔离旧会话。迟到报文与新报文使用相同匹配值时无法区分，请使用本轮唯一的业务编号或组合字段。需要隔离迟到报文的后续步骤也应设置匹配字段。
 
 ## 4. 配置文件规范（TOML）
 

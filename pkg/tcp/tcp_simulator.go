@@ -72,6 +72,7 @@ type OmsSimulator[T fin_codec.BinaryCodec] struct {
 	conn          net.Conn
 	// queue buffers decoded messages; set at construction (see
 	// CreateSimulator) and never mutated afterwards, so reads are race-free.
+	inbox  inbox
 	queue  chan receivedMessage
 	Codec  codec.MessageCodec
 	Framer codec.Framer
@@ -157,7 +158,12 @@ func (sim *OmsSimulator[T]) SendFromJSON(message map[string]interface{}) error {
 
 // Receive waits up to timeout for the next message from the server.
 func (sim *OmsSimulator[T]) Receive(timeout time.Duration) (T, uint32, error) {
-	return dequeueWithContext[T](sim.queue, sim.shutdown.done(), timeout)
+	return sim.ReceiveMatching(timeout, nil)
+}
+
+// ReceiveMatching buffers unmatched messages for subsequent calls.
+func (sim *OmsSimulator[T]) ReceiveMatching(timeout time.Duration, match MessageMatch) (T, uint32, error) {
+	return receiveFrom[T](&sim.inbox, sim.queue, sim.shutdown.done(), timeout, match)
 }
 
 // Framing failures lose stream alignment. Only skip decode errors after a
@@ -316,29 +322,6 @@ func (sim *TgwSimulator[T]) SendFromJSON(message map[string]interface{}) error {
 		return fmt.Errorf("failed to encode message: %w", e)
 	}
 	return sim.sendByte(bytes)
-}
-
-// dequeueWithContext receives the next message, waiting at most timeout
-// before giving up so callers cannot block forever on a silent peer.
-func dequeueWithContext[T fin_codec.BinaryCodec](queue <-chan receivedMessage, done <-chan struct{}, timeout time.Duration) (T, uint32, error) {
-	var zero T
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	select {
-	case received, ok := <-queue:
-		if !ok {
-			return zero, 0, fmt.Errorf("receive queue is closed")
-		}
-		body, ok := received.Body.(T)
-		if !ok {
-			return zero, received.MsgType, fmt.Errorf("unexpected message body type %T", received.Body)
-		}
-		return body, received.MsgType, nil
-	case <-done:
-		return zero, 0, net.ErrClosed
-	case <-timer.C:
-		return zero, 0, fmt.Errorf("no message received within %s", timeout)
-	}
 }
 
 // Close stops accepting clients and releases the current session.

@@ -15,6 +15,8 @@ Scriptable simulators replace the real OMS and exchange side, so the gateway und
 
 Each TGW simulator supports one active connection. A new connection closes the previous one, discards its unread messages, and cancels pending receives on that session. For concurrent gateways, configure separate TGW instances and ports.
 
+Receive uses FIFO by default. For out-of-order replies, set `"matchBy":"ClOrdID"` on a JSON Receive step or append a `match_by` column to the CSV or Excel case table. Unmatched replies remain available within the same session. Use unique keys to distinguish late replies.
+
 ## Documentation
 - [Architecture (架构文档)](docs/architecture.md) – layered design, core interfaces, execution flow, concurrency model, wire frame formats
 - [Design & Development (开发设计文档)](docs/design.md) – design decisions (ADR), test case/config format specs, extension guides, testing strategy, roadmap

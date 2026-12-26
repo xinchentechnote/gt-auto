@@ -64,8 +64,7 @@ func ConvertMapToStruct(data map[string]any, target any) error {
 	return fillStruct(data, v.Elem(), true)
 }
 
-func fillStruct(data map[string]any, dst reflect.Value, root bool) error {
-	t := dst.Type()
+func messageFields(t reflect.Type) map[string]int {
 	fields := make(map[string]int, t.NumField())
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
@@ -81,6 +80,12 @@ func fillStruct(data map[string]any, dst reflect.Value, root bool) error {
 		}
 		fields[key] = i
 	}
+	return fields
+}
+
+func fillStruct(data map[string]any, dst reflect.Value, root bool) error {
+	t := dst.Type()
+	fields := messageFields(t)
 	keys := slices.Sorted(maps.Keys(data))
 	var unknown []string
 	for _, key := range keys {

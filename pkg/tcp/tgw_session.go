@@ -13,6 +13,7 @@ type tgwSession struct {
 	writer  frameWriter
 	queue   chan receivedMessage
 	retired shutdown
+	inbox   inbox
 }
 
 func newTgwSession(timeout time.Duration) *tgwSession {
@@ -46,6 +47,11 @@ func (sim *TgwSimulator[T]) attach(conn net.Conn) *tgwSession {
 
 // Receive binds to one session, including when called before the first accept.
 func (sim *TgwSimulator[T]) Receive(timeout time.Duration) (T, uint32, error) {
+	return sim.ReceiveMatching(timeout, nil)
+}
+
+// ReceiveMatching never carries skipped messages across a reconnect.
+func (sim *TgwSimulator[T]) ReceiveMatching(timeout time.Duration, match MessageMatch) (T, uint32, error) {
 	var zero T
 	sim.connMu.Lock()
 	if sim.shutdown.closed() {
@@ -57,7 +63,7 @@ func (sim *TgwSimulator[T]) Receive(timeout time.Duration) (T, uint32, error) {
 	}
 	session := sim.session
 	sim.connMu.Unlock()
-	body, typ, err := dequeueWithContext[T](session.queue, session.retired.done(), timeout)
+	body, typ, err := receiveFrom[T](&session.inbox, session.queue, session.retired.done(), timeout, match)
 	// Both a buffered frame and cancellation can be selectable simultaneously.
 	if session.retired.closed() {
 		return zero, 0, net.ErrClosed

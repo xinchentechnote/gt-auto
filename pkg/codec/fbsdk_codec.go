@@ -194,3 +194,16 @@ func init() {
 		return nil, errors.New("fbsdk: SDK 直连柜台，无 Go 侧帧读取")
 	}
 }
+
+func (m *FbsdkMessage) matchPayload() any {
+	switch m.MsgType {
+	case FbsdkMsgOrderConfirm:
+		return m.Confirm
+	case FbsdkMsgTrade:
+		return m.Trade
+	case FbsdkMsgCancelReject:
+		return m.CancelReject
+	default:
+		return nil
+	}
+}

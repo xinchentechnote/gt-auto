@@ -32,6 +32,7 @@ type jsonStep struct {
 	StepDesc       string `json:"stepDesc"`
 	ActionType     string `json:"actionType"`
 	VerifyRequired bool   `json:"verifyRequired"`
+	MatchBy        string `json:"matchBy"`
 	TestTool       string `json:"testTool"`
 	// SleepMs and MsgType accept both strings and numbers for convenience
 	// and are normalized to the model's string representation.
@@ -85,6 +86,7 @@ func (p *JSONCaseParser) Parse() ([]*TestCase, error) {
 				StepDesc:       js.StepDesc,
 				ActionType:     js.ActionType,
 				VerifyRequired: js.VerifyRequired,
+				MatchBy:        js.MatchBy,
 				TestTool:       js.TestTool,
 				MsgType:        msgType,
 				TestDatas:      testDatas,

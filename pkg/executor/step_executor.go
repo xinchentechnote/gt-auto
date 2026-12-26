@@ -7,6 +7,9 @@ import (
 	"time"
 
 	log "github.com/sirupsen/logrus"
+	fin "github.com/xinchentechnote/fin-proto-runtime-bin-go/codec"
+	"github.com/xinchentechnote/gt-auto/pkg/codec"
+	"github.com/xinchentechnote/gt-auto/pkg/tcp"
 	"github.com/xinchentechnote/gt-auto/pkg/testcase"
 	"github.com/xinchentechnote/gt-auto/pkg/validate"
 )
@@ -83,13 +86,13 @@ func (e stepExecutor) runStep(step *testcase.TestStep) (*validate.CompareResult,
 		if err != nil {
 			return nil, fmt.Errorf("build expected message: %w", err)
 		}
-		actual, actualMsgType, err := simulator.Receive(e.receiveTimeout)
-		if err != nil {
-			return nil, fmt.Errorf("receive failed: %w", err)
-		}
 		expectedMsgType, err := strconv.ParseUint(strings.TrimSpace(step.MsgType), 10, 32)
 		if err != nil {
 			return nil, fmt.Errorf("invalid MsgType %q in step", step.MsgType)
+		}
+		actual, actualMsgType, err := e.receive(simulator, step, expect, uint32(expectedMsgType))
+		if err != nil {
+			return nil, fmt.Errorf("receive failed: %w", err)
 		}
 		if actualMsgType != uint32(expectedMsgType) {
 			return nil, fmt.Errorf("received MsgType %d, expected %d", actualMsgType, expectedMsgType)
@@ -112,4 +115,28 @@ func sleepBeforeStep(step *testcase.TestStep) {
 		return
 	}
 	time.Sleep(time.Duration(ms) * time.Millisecond)
+}
+
+// Keep FIFO available to existing simulator implementations.
+type matchingReceiver interface {
+	ReceiveMatching(time.Duration, tcp.MessageMatch) (fin.BinaryCodec, uint32, error)
+}
+
+func (e stepExecutor) receive(sim simulator, step *testcase.TestStep, expect fin.BinaryCodec, typ uint32) (fin.BinaryCodec, uint32, error) {
+	if step.MatchBy == "" {
+		return sim.Receive(e.receiveTimeout)
+	}
+	receiver, ok := sim.(matchingReceiver)
+	if !ok {
+		return nil, 0, fmt.Errorf("simulator %q does not support matchBy", step.TestTool)
+	}
+	matches, err := codec.FieldMatch(expect, step.TestDatas, step.MatchBy)
+	if err != nil {
+		return nil, 0, err
+	}
+	msg, id, err := receiver.ReceiveMatching(e.receiveTimeout, func(id uint32, body fin.BinaryCodec) bool { return id == typ && matches(body) })
+	if err != nil {
+		return nil, 0, fmt.Errorf("MsgType %d matchBy %q: %w", typ, step.MatchBy, err)
+	}
+	return msg, id, nil
 }

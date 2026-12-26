@@ -46,12 +46,12 @@ func (p *ExcelCaseParser) Parse() ([]*TestCase, error) {
 		return nil, fmt.Errorf("case sheet %q is empty", caseSheet)
 	}
 	for _, row := range sheetRows {
-		padded := make([]string, testCaseColumns)
+		padded := make([]string, max(testCaseColumns, len(row)))
 		copy(padded, row)
 		rows = append(rows, padded)
 	}
 
-	return parseCaseRows(rows[1:], func(sheetName string) (*sheetData, error) {
+	return parseCaseRows(rows[0], rows[1:], func(sheetName string) (*sheetData, error) {
 		if sheetName == caseSheet {
 			return nil, fmt.Errorf("sheet %q is the case table, not a test data sheet", sheetName)
 		}

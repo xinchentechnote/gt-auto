@@ -14,6 +14,7 @@ type TestStep struct {
 	MsgType        string
 	TestData       string
 	VerifyRequired bool
+	MatchBy        string
 	TestDatas      map[string]any
 	// Deprecated: execution compares local values without mutating the step.
 	Expect any

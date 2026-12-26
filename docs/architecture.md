@@ -184,7 +184,7 @@ sequenceDiagram
 - **执行范围**：构造执行器不占用网络资源。每次 `Execute` 创建本轮模拟器，清空上一轮步骤结果，返回前关闭模拟器。启动错误由引用该模拟器的步骤报告，同一轮不反复重试。支持串行重复执行。
 - **模拟器生命周期**：`auto_start = true`（典型为 tgw）在 `simulatorManager.startAuto` 预启动并等待就绪；`auto_start = false`（典型为 oms）在步骤首次引用时由 `simulatorManager.get` 惰性启动。就绪 = OMS 完成拨号 / TGW 完成 listener 绑定。
 - **Send 步骤**：`TestDatas` 注入 `MsgType` 后整体交给 codec 编码发送；发送失败记录为步骤错误。
-- **Receive 步骤**：先用同一份 `TestDatas` 构造**期望值**（假设网关原样转发/回执），再从队列取实际报文；线上 `MsgType` 与步骤期望不符 → 步骤失败并给出 `received MsgType X, expected Y`；`VerifyRequired = Y` 时执行字段级比对。
+- **Receive 步骤**：先用同一份 `TestDatas` 构造**期望值**（假设网关原样转发/回执），默认从队首取实际报文。设置 `matchBy` 后，`ReceiveMatching` 按消息类型和业务字段筛选，`inbox` 按会话保留未命中报文，详见[匹配规则](design.md#35-按业务字段接收)。默认 FIFO 模式下，线上 `MsgType` 与步骤期望不符 → 步骤失败并给出 `received MsgType X, expected Y`；`VerifyRequired = Y` 时执行字段级比对。
 - **失败语义**（防“假通过”）：所有无法执行的步骤（模拟器缺失/创建失败、发送失败、接收超时、MsgType 不符、未知 ActionType）都由 `executeStep` 统一记录为失败结果，`StepValidateResult.Error` 携带原因。
 
 ## 5. 并发模型
