@@ -226,7 +226,8 @@ sequenceDiagram
 
 - 每个步骤按执行顺序产生一条 `StepValidateResult`，包括成功的 Send 和仅检查消息类型的 Receive。报告记录动作、模拟器、耗时（含按需启动及步骤等待）、是否执行字段比对，以及 `Passed`（步骤通过）、`Detail`（`CompareResult`：字段级 `Diffs` + 文本 `DiffInfo`）、`Error`（步骤无法执行的原因）。
 - `showResult` 逐用例输出：✅ 通过 / ❌ 比对差异（表格：Path/Expected/Actual）/ ❌ 步骤错误（原因）。
-- `--report` 参数控制报告落盘：**按文件扩展名选择格式**（`.json` 缩进 JSON、`.html`/`.htm` 自包含 HTML 页面），可重复传多份同时输出，默认 `gt-auto-report.json`，传空禁用。报告包含运行起止时间/耗时、汇总计数、每个用例下每条步骤结果（通过、执行错误原因、字段级差异），供归档与 CI 产物上传。
+- `--report` 参数控制报告落盘：**按文件扩展名选择格式**（`.json` 缩进 JSON、`.html`/`.htm` 自包含 HTML 页面、`.xml` JUnit 报告），可重复传多份同时输出，默认 `gt-auto-report.json`，传空禁用。报告包含运行起止时间/耗时、汇总计数、每个用例下每条步骤结果（通过、执行错误原因、字段级差异），供归档与 CI 产物上传。
+- JUnit XML 将每个用例映射为一个 `testsuite`，每个步骤映射为一个 `testcase`。字段比对差异写入 `failure`，步骤执行错误（含超时、消息类型不符）写入 `error`。两项计数之和等于 `FailedSteps`。耗时单位为秒，套件取步骤耗时之和，根节点取整轮运行耗时。
 - `RunSummary{TotalCases, TotalSteps, PassedSteps, FailedSteps, FieldChecks}` 打印到日志；`FailedSteps > 0` 时进程以 **exit code 1** 结束，CI 可直接判定结果。
 - `FieldChecks` 统计实际执行字段比对的步骤数，比对出现差异也计入。消息类型不符、接收超时等在比对前失败的步骤不计入。
 - 配置/用例加载失败：错误经 cli 输出并以非零码退出（不 panic）。

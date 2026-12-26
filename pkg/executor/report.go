@@ -1,6 +1,7 @@
 package executor
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -94,15 +95,17 @@ func (e *CaseExecutor) BuildReport() Report {
 
 // WriteReport writes the report to path, choosing the format by file
 // extension: .json for indented JSON, .html/.htm for a self-contained HTML
-// page. Any other extension is an error so typos fail fast.
+// page, or .xml for JUnit. Any other extension is an error so typos fail fast.
 func WriteReport(report Report, path string) error {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".json":
 		return writeJSONReport(report, path)
+	case ".xml":
+		return WriteJUnitReport(report, path)
 	case ".html", ".htm":
 		return WriteHTMLReport(report, path)
 	default:
-		return fmt.Errorf("unsupported report format %q: use .json or .html", filepath.Ext(path))
+		return fmt.Errorf("unsupported report format %q: use .json, .html or .xml", filepath.Ext(path))
 	}
 }
 
@@ -112,6 +115,10 @@ func writeJSONReport(report Report, path string) error {
 	if err != nil {
 		return fmt.Errorf("failed to marshal report: %w", err)
 	}
+	return writeReportFile(path, data)
+}
+
+func writeReportFile(path string, data []byte) error {
 	if dir := filepath.Dir(path); dir != "" && dir != "." {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return fmt.Errorf("failed to create report directory: %w", err)
@@ -135,8 +142,27 @@ func jsonSafe(v any) any {
 		return fmt.Sprintf("%v", v)
 	}
 	var out any
-	if err := json.Unmarshal(data, &out); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if err := dec.Decode(&out); err != nil {
 		return fmt.Sprintf("%v", v)
 	}
 	return out
+}
+
+// diffValueToString renders a diff value for HTML and JUnit reports: strings stay
+// as-is, structured values become indented JSON so field differences are
+// easy to eyeball.
+func diffValueToString(v any) string {
+	if v == nil {
+		return "<nil>"
+	}
+	if s, ok := v.(string); ok {
+		return s
+	}
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return fmt.Sprintf("%v", v)
+	}
+	return string(data)
 }

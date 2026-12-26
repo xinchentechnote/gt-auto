@@ -2,6 +2,7 @@ package executor
 
 import (
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"os"
 	"path/filepath"
@@ -36,7 +37,7 @@ func TestStepReportAcrossFormats(t *testing.T) {
 	require.Equal(t, 3, summary.FailedSteps)
 	report := e.BuildReport()
 	dir := t.TempDir()
-	for _, ext := range []string{"json", "html"} {
+	for _, ext := range []string{"json", "html", "xml"} {
 		path := filepath.Join(dir, "report."+ext)
 		require.NoError(t, WriteReport(report, path))
 		data, err := os.ReadFile(path)
@@ -61,6 +62,19 @@ func TestStepReportAcrossFormats(t *testing.T) {
 			require.Contains(t, rows[3].Error, "connection lost")
 			require.Contains(t, rows[4].Error, "received MsgType")
 			require.NotEmpty(t, rows[5].Diffs)
+		} else if ext == "xml" {
+			var doc parsedJUnit
+			require.NoError(t, xml.Unmarshal(data, &doc))
+			require.Equal(t, summary.TotalSteps, doc.Tests)
+			require.Equal(t, summary.FailedSteps, doc.Failures+doc.Errors)
+			require.Equal(t, 1, doc.Failures)
+			require.Equal(t, 2, doc.Errors)
+			require.Len(t, doc.Suites, 1)
+			require.Len(t, doc.Suites[0].Steps, len(tc.Steps))
+			for i, row := range doc.Suites[0].Steps {
+				require.Equal(t, tc.Steps[i].StepID, row.Name)
+				require.Equal(t, i < 3, row.Error == nil && row.Failure == nil)
+			}
 		} else {
 			html := string(data)
 			require.Equal(t, 2, strings.Count(html, "<td>已执行</td>"))

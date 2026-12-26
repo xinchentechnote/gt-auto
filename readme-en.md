@@ -10,7 +10,7 @@ Scriptable simulators replace the real OMS and exchange side, so the gateway und
 - **Protocol simulators**: an OMS-side TCP client and a TGW-side TCP server, currently speaking the risk-control, SZSE and SSE binary protocols.
 - **Multi-format test cases**: drive flows (send order -> receive confirm -> verify) from CSV, Excel (.xlsx) or JSON - no code required.
 - **Field-level validation**: expected vs. actual messages are compared with go-cmp; differences are rendered as a table (path / expected / actual).
-- **Trustworthy results**: every step failure - simulator unavailable, receive timeout, unexpected message type, bad test data - is recorded and fails the run with a non-zero exit code, so CI can judge the outcome directly; a structured report (JSON/HTML, with summary, step results and field-level diffs) is written after every run.
+- **Trustworthy results**: every step failure - simulator unavailable, receive timeout, unexpected message type, bad test data - is recorded and fails the run with a non-zero exit code, so CI can judge the outcome directly; a structured report (JSON/HTML/JUnit XML, with summary, step results and field-level diffs) is written after every run.
 - **Robust by design**: disconnects, silent gateways and malformed inputs produce clear errors instead of panics or hangs; the whole test suite runs under `-race`.
 
 Each TGW simulator supports one active connection. A new connection closes the previous one, discards its unread messages, and cancels pending receives on that session. For concurrent gateways, configure separate TGW instances and ports.
@@ -38,7 +38,13 @@ Run a test case (see the shipped samples under `pkg/testcase/testdata/` and `pkg
   --config   pkg/config/testdata/gw-auto-risk.toml
 # exit code 0 = all steps passed; 1 = at least one step failed
 # reports are written after the run: --report picks the format by extension
-# (JSON/HTML) and may be repeated (default gt-auto-report.json, empty disables)
+# (JSON/HTML/JUnit XML) and may be repeated (default gt-auto-report.json, empty disables)
+
+# Write all three reports in one run
+./bin/gt-auto \
+  --casePath pkg/testcase/testdata/risk_test_case.csv \
+  --config pkg/config/testdata/gw-auto-risk.toml \
+  --report reports/run.json --report reports/run.html --report reports/junit.xml
 ```
 
 The CLI checks simulator settings, step references, actions, delays and message conversion before starting simulators. Add `--check` to the command above for offline validation only. It exits with 0 on success and 1 on failure. Check-only runs and failed preflight checks leave reports untouched. Message field names are case-sensitive. Unknown fields in messages, nested objects and lists fail preflight. Connectivity and gateway responses are checked only during execution.

@@ -13,7 +13,7 @@ GT-Auto 是面向金融交易系统的网关自动化测试工具，用于自动
 - **测试用例归属**：本仓 `testdata/` 仅维护工具自测样例；被测系统（fcounter）的验收用例权威副本在 [fc-e2e](https://github.com/xinchentechnote/fc-e2e) 仓 `e2e/gtauto/`，见 [pkg/testcase/testdata/README.md](pkg/testcase/testdata/README.md)。
 - **多格式用例驱动**：CSV / Excel（.xlsx）/ JSON 三种用例格式，无需写代码即可编排多步报文流程（发单 → 收回执 → 校验）。
 - **字段级校验**：基于 go-cmp 的期望值/实际值比对，差异以表格（路径 / 期望 / 实际）输出。
-- **结果可信**：所有步骤失败——模拟器不可用、接收超时、回包类型不符、用例数据错误——均计入失败并以非零退出码结束，CI 可直接判定结果；运行结束生成结构化报告（JSON/HTML，含汇总、步骤结果、字段级差异）。
+- **结果可信**：所有步骤失败——模拟器不可用、接收超时、回包类型不符、用例数据错误——均计入失败并以非零退出码结束，CI 可直接判定结果；运行结束生成结构化报告（JSON/HTML/JUnit XML，含汇总、步骤结果、字段级差异）。
 - **健壮性**：连接断开、网关静默、坏数据都会产生明确错误而不是 panic 或卡死；全部测试在 `-race` 下运行。
 
 每个 TGW 模拟器只保留一个活动连接。重连会关闭旧连接，丢弃旧会话尚未消费的报文，并取消旧会话中等待的接收步骤。需要同时接入多个网关时，请为每个网关配置独立的模拟器和端口。
@@ -41,7 +41,13 @@ make test     # 运行全部单测与集成测试（CI 中建议加 -race）
   --casePath pkg/testcase/testdata/risk_test_case.csv \
   --config   pkg/config/testdata/gw-auto-risk.toml
 # 退出码 0 = 全部步骤通过；1 = 存在失败步骤
-# 运行结束生成测试报告：--report 按扩展名输出 JSON/HTML，可重复指定多份（默认 gt-auto-report.json，置空禁用）
+# 运行结束生成测试报告：--report 按扩展名输出 JSON/HTML/JUnit XML，可重复指定多份（默认 gt-auto-report.json，置空禁用）
+
+# 同时生成三份报告
+./bin/gt-auto \
+  --casePath pkg/testcase/testdata/risk_test_case.csv \
+  --config pkg/config/testdata/gw-auto-risk.toml \
+  --report reports/run.json --report reports/run.html --report reports/junit.xml
 ```
 
 CLI 在启动模拟器前检查配置、步骤引用、动作、等待时间和报文对象转换。给上述命令添加 `--check` 可只做离线检查。检查通过返回 0，失败返回 1。仅检查或预检失败时不会连接网关，也不会生成或覆盖执行报告。报文字段名区分大小写，未知字段会导致预检失败，包括嵌套对象和列表中的字段。预检不验证网络可达性和网关响应。

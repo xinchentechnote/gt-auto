@@ -51,7 +51,7 @@ func newApp() *cli.App {
 				Name: "check", Usage: "Validate config and cases without network access or reports",
 			}, &cli.StringSliceFlag{
 				Name:  "report",
-				Usage: "Report file(s) to write; format follows the extension (.json or .html); repeatable, empty disables",
+				Usage: "Report file(s) to write; format follows the extension (.json, .html or JUnit .xml); repeatable, empty disables",
 				Value: cli.NewStringSlice("gt-auto-report.json"),
 			},
 		},

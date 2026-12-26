@@ -1,11 +1,8 @@
 package executor
 
 import (
-	"encoding/json"
 	"fmt"
 	"html/template"
-	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -92,30 +89,5 @@ func WriteHTMLReport(report Report, path string) error {
 	if err := tmpl.Execute(&buf, report); err != nil {
 		return fmt.Errorf("failed to render report: %w", err)
 	}
-	if dir := filepath.Dir(path); dir != "" && dir != "." {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return fmt.Errorf("failed to create report directory: %w", err)
-		}
-	}
-	if err := os.WriteFile(path, []byte(buf.String()), 0o644); err != nil {
-		return fmt.Errorf("failed to write report: %w", err)
-	}
-	return nil
-}
-
-// diffValueToString renders a diff value for the HTML report: strings stay
-// as-is, structured values become indented JSON so field differences are
-// easy to eyeball.
-func diffValueToString(v any) string {
-	if v == nil {
-		return "<nil>"
-	}
-	if s, ok := v.(string); ok {
-		return s
-	}
-	data, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return fmt.Sprintf("%v", v)
-	}
-	return string(data)
+	return writeReportFile(path, []byte(buf.String()))
 }
