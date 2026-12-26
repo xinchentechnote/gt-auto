@@ -18,18 +18,18 @@ func TestBuildReport(t *testing.T) {
 		startedAt:  time.Date(2026, 10, 7, 10, 0, 0, 0, time.UTC),
 		finishedAt: time.Date(2026, 10, 7, 10, 0, 5, 0, time.UTC),
 	}
-	e.Cases = []*testcase.TestCase{
+	e.results = []caseResult{
 		{
 			CaseID:    "c_pass",
 			CaseTitle: "passing case",
-			ValidateResults: []testcase.StepValidateResult{
+			Steps: []testcase.StepValidateResult{
 				{StepID: "s1", Passed: true},
 			},
 		},
 		{
 			CaseID:    "c_fail",
 			CaseTitle: "failing case",
-			ValidateResults: []testcase.StepValidateResult{
+			Steps: []testcase.StepValidateResult{
 				{
 					StepID: "s2",
 					Passed: false,
@@ -73,9 +73,9 @@ func TestBuildReport(t *testing.T) {
 // a diff holds an unmarshalable value; the value degrades to a string.
 func TestBuildReportAlwaysMarshallable(t *testing.T) {
 	e := &CaseExecutor{startedAt: time.Now(), finishedAt: time.Now().Add(time.Second)}
-	e.Cases = []*testcase.TestCase{{
+	e.results = []caseResult{{
 		CaseID: "c1",
-		ValidateResults: []testcase.StepValidateResult{{
+		Steps: []testcase.StepValidateResult{{
 			StepID: "s1",
 			Passed: false,
 			Detail: validate.CompareResult{Diffs: []validate.Diff{

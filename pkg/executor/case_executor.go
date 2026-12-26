@@ -25,13 +25,22 @@ const (
 	readyTimeout = 5 * time.Second
 )
 
-// CaseExecutor is responsible for executing test cases.
+// caseResult snapshots the case identity and owns this run's step results.
+type caseResult struct {
+	CaseID    string
+	CaseTitle string
+	Steps     []testcase.StepValidateResult
+}
+
+// CaseExecutor runs a read-only suite. Separate executors may share definitions.
+// Calls on the same executor must be serialized.
 type CaseExecutor struct {
 	Cases          []*testcase.TestCase
 	Config         config.GwAutoConfig
 	simulatorMap   map[string]tcp.Simulator[codec.BinaryCodec]
 	startErrors    map[string]error
 	receiveTimeout time.Duration
+	results        []caseResult
 	startedAt      time.Time
 	finishedAt     time.Time
 }
@@ -111,6 +120,7 @@ type RunSummary struct {
 // Execute runs the test cases and returns a run summary.
 func (e *CaseExecutor) Execute() RunSummary {
 	e.startedAt = time.Now()
+	e.results = make([]caseResult, 0, len(e.Cases))
 	defer func() { e.finishedAt = time.Now() }()
 	defer e.closeSimulators()
 	if len(e.Cases) == 0 {
@@ -118,11 +128,10 @@ func (e *CaseExecutor) Execute() RunSummary {
 	}
 	e.initSimulator()
 	for i, c := range e.Cases {
-		c.ValidateResults = nil
-		e.executeCase(i, c)
+		e.results = append(e.results, e.executeCase(i, c))
 	}
 
-	for i, c := range e.Cases {
+	for i, c := range e.results {
 		e.showResult(i, c)
 	}
 	return e.summarize()
@@ -130,9 +139,9 @@ func (e *CaseExecutor) Execute() RunSummary {
 
 // summarize aggregates the recorded validation results across all cases.
 func (e *CaseExecutor) summarize() RunSummary {
-	summary := RunSummary{TotalCases: len(e.Cases)}
-	for _, c := range e.Cases {
-		for _, result := range c.ValidateResults {
+	summary := RunSummary{TotalCases: len(e.results)}
+	for _, c := range e.results {
+		for _, result := range c.Steps {
 			summary.TotalSteps++
 			if result.FieldsCompared {
 				summary.FieldChecks++
@@ -147,9 +156,9 @@ func (e *CaseExecutor) summarize() RunSummary {
 	return summary
 }
 
-func (e *CaseExecutor) showResult(index int, c *testcase.TestCase) {
+func (e *CaseExecutor) showResult(index int, c caseResult) {
 	log.Infof("Show to case result: %d, %s - %s\n", index, c.CaseID, c.CaseTitle)
-	for _, result := range c.ValidateResults {
+	for _, result := range c.Steps {
 		if result.Error != "" {
 			log.Errorf("Show to case result: %d, %s❌ step failed: %s", result.Index, result.StepID, result.Error)
 			continue
@@ -163,14 +172,16 @@ func (e *CaseExecutor) showResult(index int, c *testcase.TestCase) {
 	}
 }
 
-func (e *CaseExecutor) executeCase(index int, c *testcase.TestCase) {
+func (e *CaseExecutor) executeCase(index int, c *testcase.TestCase) caseResult {
 	log.Infof("Start to execute case: %d, %s - %s\n", index, c.CaseID, c.CaseTitle)
-	for i, step := range c.Steps {
-		e.executeStep(i, c, &step)
+	result := caseResult{CaseID: c.CaseID, CaseTitle: c.CaseTitle, Steps: make([]testcase.StepValidateResult, len(c.Steps))}
+	for i := range c.Steps {
+		result.Steps[i] = e.executeStep(i, &c.Steps[i])
 	}
+	return result
 }
 
-func (e *CaseExecutor) executeStep(index int, c *testcase.TestCase, step *testcase.TestStep) {
+func (e *CaseExecutor) executeStep(index int, step *testcase.TestStep) testcase.StepValidateResult {
 	log.Infof("Start to execute step: %d, %s\n", index, step.StepID)
 	started := time.Now()
 	comparison, err := e.runStep(step)
@@ -190,7 +201,7 @@ func (e *CaseExecutor) executeStep(index int, c *testcase.TestCase, step *testca
 		result.Detail = *comparison
 		result.Passed = comparison.Equal
 	}
-	c.ValidateResults = append(c.ValidateResults, result)
+	return result
 }
 
 func stepMessage(step *testcase.TestStep) map[string]any {
@@ -238,9 +249,7 @@ func (e *CaseExecutor) runStep(step *testcase.TestStep) (*validate.CompareResult
 		if !step.VerifyRequired {
 			return nil, nil
 		}
-		step.SetExpect(expect)
-		step.SetActual(actual)
-		result := step.Validate()
+		result := validate.CompareStruct(expect, actual)
 		return &result, nil
 	default:
 		return nil, fmt.Errorf("unknown action type: %s", step.ActionType)

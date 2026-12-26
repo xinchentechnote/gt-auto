@@ -15,8 +15,9 @@ type TestStep struct {
 	TestData       string
 	VerifyRequired bool
 	TestDatas      map[string]any
-	Expect         any
-	actual         any
+	// Deprecated: execution compares local values without mutating the step.
+	Expect any
+	actual any
 	// SkipReason is non-empty when the parser could not fully build the step
 	// (e.g. its test data could not be resolved); the executor records such
 	// steps as failures instead of dropping them.
@@ -24,16 +25,22 @@ type TestStep struct {
 }
 
 // SetActual set receive actual data
+//
+// Deprecated: Use validate.CompareStruct with local values.
 func (t *TestStep) SetActual(actual interface{}) {
 	t.actual = actual
 }
 
 // SetExpect sets the expected value for the step.
+//
+// Deprecated: Use validate.CompareStruct with local values.
 func (t *TestStep) SetExpect(expect interface{}) {
 	t.Expect = expect
 }
 
 // Validate expect and actual
+//
+// Deprecated: Use validate.CompareStruct with local values.
 func (t *TestStep) Validate() validate.CompareResult {
 	result := validate.CompareStruct(t.Expect, t.actual)
 	return result
@@ -56,13 +63,16 @@ type StepValidateResult struct {
 
 // TestCase represents a test case with its steps.
 type TestCase struct {
-	CaseID          string
-	CaseTitle       string
-	Steps           []TestStep
+	CaseID    string
+	CaseTitle string
+	Steps     []TestStep
+	// Deprecated: executors no longer populate this field. Use CaseExecutor.BuildReport.
 	ValidateResults []StepValidateResult
 }
 
 // AddValidateResult collect validate result for test case
+//
+// Deprecated: Read results from CaseExecutor.BuildReport.
 func (t *TestCase) AddValidateResult(index int, stepID string, result validate.CompareResult) {
 	t.ValidateResults = append(t.ValidateResults, StepValidateResult{
 		Index:          index,
@@ -75,6 +85,8 @@ func (t *TestCase) AddValidateResult(index int, stepID string, result validate.C
 
 // AddStepError records a step that could not execute as a failed result so
 // infrastructure problems surface in the report instead of being skipped.
+//
+// Deprecated: Read results from CaseExecutor.BuildReport.
 func (t *TestCase) AddStepError(index int, stepID string, err error) {
 	t.ValidateResults = append(t.ValidateResults, StepValidateResult{
 		Index:  index,

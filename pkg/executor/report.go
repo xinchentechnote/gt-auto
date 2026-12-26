@@ -55,16 +55,16 @@ func (e *CaseExecutor) BuildReport() Report {
 		FinishedAt: e.finishedAt,
 		DurationMs: e.finishedAt.Sub(e.startedAt).Milliseconds(),
 		Summary:    e.summarize(),
-		Cases:      make([]CaseReport, 0, len(e.Cases)),
+		Cases:      make([]CaseReport, 0, len(e.results)),
 	}
-	for _, c := range e.Cases {
+	for _, c := range e.results {
 		caseReport := CaseReport{
 			CaseID:    c.CaseID,
 			CaseTitle: c.CaseTitle,
 			Passed:    true,
 			Steps:     []StepReport{},
 		}
-		for _, result := range c.ValidateResults {
+		for _, result := range c.Steps {
 			if !result.Passed {
 				caseReport.Passed = false
 			}

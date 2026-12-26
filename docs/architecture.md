@@ -166,7 +166,7 @@ sequenceDiagram
             S-->>E: Receive(timeout) → (body, 线上MsgType)
             E->>E: 校验 MsgType → CompareStruct(expect, actual)
         end
-        E->>E: 结果写入 TestCase.ValidateResults（通过/差异/步骤错误）
+        E->>E: 结果写入本轮 caseResult.Steps（通过/差异/步骤错误）
     end
     E->>E: showResult：逐用例打印结果与差异表格
     E->>S: Close() 释放本轮模拟器
@@ -176,6 +176,7 @@ sequenceDiagram
 
 关键语义：
 
+- **用例与结果**：执行器只读用例定义。多个执行器可并发共享一套只读用例，各自保存本轮用例 ID、标题及步骤结果。同一执行器的调用须串行。Go 调用方在 `Execute()` 后通过 `BuildReport().Cases[i].Steps` 读取结果，旧字段 `TestCase.ValidateResults` 已弃用且不再回写。需要保留历史报告时，在下一轮前调用 `BuildReport()`。
 - **执行范围**：构造执行器不占用网络资源。每次 `Execute` 创建本轮模拟器，清空上一轮步骤结果，返回前关闭模拟器。启动错误由引用该模拟器的步骤报告，同一轮不反复重试。支持串行重复执行。
 - **模拟器生命周期**：`auto_start = true`（典型为 tgw）在 `initSimulator` 预启动并等待就绪；`auto_start = false`（典型为 oms）在步骤首次引用时由 `getOrStartSimulator` 惰性启动。就绪 = OMS 完成拨号 / TGW 完成 listener 绑定。
 - **Send 步骤**：`TestDatas` 注入 `MsgType` 后整体交给 codec 编码发送；发送失败记录为步骤错误。

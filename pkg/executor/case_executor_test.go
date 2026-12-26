@@ -119,17 +119,17 @@ func TestSleepBeforeStepHonorsSleepMs(t *testing.T) {
 // step results across cases.
 func TestSummarizeCountsResults(t *testing.T) {
 	e := &CaseExecutor{receiveTimeout: time.Second}
-	e.Cases = []*testcase.TestCase{
+	e.results = []caseResult{
 		{
 			CaseID: "c1",
-			ValidateResults: []testcase.StepValidateResult{
+			Steps: []testcase.StepValidateResult{
 				{StepID: "s1", Passed: true},
 				{StepID: "s2", Passed: false, Error: "boom"},
 			},
 		},
 		{
 			CaseID: "c2",
-			ValidateResults: []testcase.StepValidateResult{
+			Steps: []testcase.StepValidateResult{
 				{StepID: "s3", Passed: true},
 			},
 		},
@@ -199,12 +199,7 @@ func TestExecuteStepValidatesReceivedMsgType(t *testing.T) {
 				}},
 			}
 			e.simulatorMap = map[string]tcp.Simulator[fin_codec.BinaryCodec]{"tool": tt.sim}
-			e.executeStep(0, c, &c.Steps[0])
-
-			if len(c.ValidateResults) != 1 {
-				t.Fatalf("expected 1 validate result, got %d", len(c.ValidateResults))
-			}
-			result := c.ValidateResults[0]
+			result := e.executeStep(0, &c.Steps[0])
 			if tt.wantPassed {
 				if !result.Passed {
 					t.Fatalf("expected step to pass, got error: %s", result.Error)
@@ -235,12 +230,7 @@ func TestExecuteStepRecordsSkippedStep(t *testing.T) {
 		}},
 	}
 	e.simulatorMap = map[string]tcp.Simulator[fin_codec.BinaryCodec]{}
-	e.executeStep(0, c, &c.Steps[0])
-
-	if len(c.ValidateResults) != 1 {
-		t.Fatalf("expected 1 validate result, got %d", len(c.ValidateResults))
-	}
-	result := c.ValidateResults[0]
+	result := e.executeStep(0, &c.Steps[0])
 	if result.Passed {
 		t.Fatal("expected skipped step to be marked as failed")
 	}
@@ -266,12 +256,7 @@ func TestExecuteStepRecordsUnavailableSimulator(t *testing.T) {
 		CaseID: "c1",
 		Steps:  []testcase.TestStep{{StepID: "s1", TestTool: "bad_tool", ActionType: "Send"}},
 	}
-	e.executeStep(0, c, &c.Steps[0])
-
-	if len(c.ValidateResults) != 1 {
-		t.Fatalf("expected 1 validate result, got %d", len(c.ValidateResults))
-	}
-	result := c.ValidateResults[0]
+	result := e.executeStep(0, &c.Steps[0])
 	if result.Passed {
 		t.Fatal("expected step to be marked as failed")
 	}
@@ -301,12 +286,7 @@ func TestExecuteStepRecordsUnknownActionType(t *testing.T) {
 		CaseID: "c1",
 		Steps:  []testcase.TestStep{{StepID: "s1", TestTool: "tool", ActionType: "Bogus"}},
 	}
-	e.executeStep(0, c, &c.Steps[0])
-
-	if len(c.ValidateResults) != 1 {
-		t.Fatalf("expected 1 validate result, got %d", len(c.ValidateResults))
-	}
-	result := c.ValidateResults[0]
+	result := e.executeStep(0, &c.Steps[0])
 	if result.Passed {
 		t.Fatal("expected step to be marked as failed")
 	}
