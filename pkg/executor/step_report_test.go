@@ -28,8 +28,7 @@ func TestStepReportAcrossFormats(t *testing.T) {
 		{StepID: "field-diff", ActionType: "Receive", VerifyRequired: true, TestTool: "ok", MsgType: "200102", TestDatas: map[string]any{"ClOrdID": "expected"}},
 	}}
 	e := NewCaseExecutor(config.GwAutoConfig{}, []*testcase.TestCase{tc})
-	e.simulatorMap["ok"] = &stubSimulator{msgType: 200102, body: &risk.OrderConfirm{}}
-	e.simulatorMap["offline"] = &failedSender{}
+	useSimulators(e, map[string]simulator{"ok": &stubSimulator{msgType: 200102, body: &risk.OrderConfirm{}}, "offline": &failedSender{}})
 	summary := e.Execute()
 	require.Equal(t, len(tc.Steps), summary.TotalSteps)
 	require.Equal(t, 2, summary.FieldChecks)

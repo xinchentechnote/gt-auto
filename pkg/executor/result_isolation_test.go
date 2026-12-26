@@ -16,8 +16,8 @@ func TestSharedDefinitionsKeepIndependentReports(t *testing.T) {
 	}}}
 	first := NewCaseExecutor(config.GwAutoConfig{}, cases)
 	second := NewCaseExecutor(config.GwAutoConfig{}, cases)
-	first.simulatorMap["client"] = &stubSimulator{}
-	second.simulatorMap["client"] = &failedSender{}
+	useSimulators(first, map[string]simulator{"client": &stubSimulator{}})
+	useSimulators(second, map[string]simulator{"client": &failedSender{}})
 	require.Equal(t, 1, first.Execute().PassedSteps)
 	before := first.BuildReport()
 	require.Equal(t, 1, second.Execute().FailedSteps)
@@ -45,13 +45,14 @@ func TestConcurrentExecutorsShareDefinitions(t *testing.T) {
 			defer group.Done()
 			e := NewCaseExecutor(config.GwAutoConfig{}, cases)
 			oms := stubSimulator{msgType: 200102, body: confirmation}
-			e.simulatorMap["risk_bin_oms_1"] = &oms
-			e.simulatorMap["risk_bin_tgw_1"] = &stubSimulator{msgType: 100101, body: order}
+			tools := map[string]simulator{"risk_bin_oms_1": &oms}
+			tools["risk_bin_tgw_1"] = &stubSimulator{msgType: 100101, body: order}
 			wantFailures := 0
 			if i%2 == 0 {
 				wantFailures = 1
-				e.simulatorMap["risk_bin_oms_1"] = &failedSender{oms}
+				tools["risk_bin_oms_1"] = &failedSender{oms}
 			}
+			useSimulators(e, tools)
 			summary := e.Execute()
 			report := e.BuildReport()
 			if summary != report.Summary || summary.TotalSteps != 4 || summary.FailedSteps != wantFailures || summary.FieldChecks != 2 || report.Cases[0].Steps[0].Passed != (i%2 != 0) {

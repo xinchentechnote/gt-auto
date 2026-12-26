@@ -146,6 +146,8 @@ type CaseParser interface {
 sequenceDiagram
     participant M as main (cmd)
     participant E as CaseExecutor
+    participant R as simulatorManager
+    participant T as stepExecutor
     participant S as Simulator
     participant G as 被测网关
 
@@ -154,22 +156,24 @@ sequenceDiagram
     M->>E: Preflight(config, cases) 离线检查，失败或指定 --check 时直接退出
     M->>E: NewCaseExecutor(config, cases)
     M->>E: Execute()
-    E->>E: initSimulator：启动 auto_start=true 的模拟器
-    E->>S: startAndWait() 轮询就绪（10ms 间隔, 5s 超时）
+    E->>R: startAuto() 启动配置了 auto_start 的模拟器
+    R->>S: startAndWait() 轮询就绪（10ms 间隔, 5s 超时）
     loop 每个用例的每个步骤
+        E->>T: executeStep(index, step)
+        T->>R: get(testTool) 取本轮实例或按需启动
         alt ActionType = Send
-            E->>S: getOrStartSimulator（惰性启动非 auto_start 模拟器）
-            E->>S: sleep_ms 等待 → SendFromJSON(testDatas)
+            T->>S: sleep_ms 等待 → SendFromJSON(testDatas)
         else ActionType = Receive
-            E->>S: JSONToStruct(testDatas) 构造期望值
-            E->>G: 等待网关转发/回执
-            S-->>E: Receive(timeout) → (body, 线上MsgType)
-            E->>E: 校验 MsgType → CompareStruct(expect, actual)
+            T->>S: JSONToStruct(testDatas) 构造期望值
+            T->>G: 等待网关转发/回执
+            S-->>T: Receive(timeout) → (body, 线上MsgType)
+            T->>T: 校验 MsgType → CompareStruct(expect, actual)
         end
-        E->>E: 结果写入本轮 caseResult.Steps（通过/差异/步骤错误）
+        T-->>E: 结果写入本轮 caseResult.Steps（通过/差异/步骤错误）
     end
     E->>E: showResult：逐用例打印结果与差异表格
-    E->>S: Close() 释放本轮模拟器
+    E->>R: close()
+    R->>S: Close() 释放本轮模拟器
     E-->>M: RunSummary{Cases, Steps, Passed, Failed}
     M->>M: FailedSteps > 0 ? exit(1) : exit(0)
 ```
@@ -178,7 +182,7 @@ sequenceDiagram
 
 - **用例与结果**：执行器只读用例定义。多个执行器可并发共享一套只读用例，各自保存本轮用例 ID、标题及步骤结果。同一执行器的调用须串行。Go 调用方在 `Execute()` 后通过 `BuildReport().Cases[i].Steps` 读取结果，旧字段 `TestCase.ValidateResults` 已弃用且不再回写。需要保留历史报告时，在下一轮前调用 `BuildReport()`。
 - **执行范围**：构造执行器不占用网络资源。每次 `Execute` 创建本轮模拟器，清空上一轮步骤结果，返回前关闭模拟器。启动错误由引用该模拟器的步骤报告，同一轮不反复重试。支持串行重复执行。
-- **模拟器生命周期**：`auto_start = true`（典型为 tgw）在 `initSimulator` 预启动并等待就绪；`auto_start = false`（典型为 oms）在步骤首次引用时由 `getOrStartSimulator` 惰性启动。就绪 = OMS 完成拨号 / TGW 完成 listener 绑定。
+- **模拟器生命周期**：`auto_start = true`（典型为 tgw）在 `simulatorManager.startAuto` 预启动并等待就绪；`auto_start = false`（典型为 oms）在步骤首次引用时由 `simulatorManager.get` 惰性启动。就绪 = OMS 完成拨号 / TGW 完成 listener 绑定。
 - **Send 步骤**：`TestDatas` 注入 `MsgType` 后整体交给 codec 编码发送；发送失败记录为步骤错误。
 - **Receive 步骤**：先用同一份 `TestDatas` 构造**期望值**（假设网关原样转发/回执），再从队列取实际报文；线上 `MsgType` 与步骤期望不符 → 步骤失败并给出 `received MsgType X, expected Y`；`VerifyRequired = Y` 时执行字段级比对。
 - **失败语义**（防“假通过”）：所有无法执行的步骤（模拟器缺失/创建失败、发送失败、接收超时、MsgType 不符、未知 ActionType）都由 `executeStep` 统一记录为失败结果，`StepValidateResult.Error` 携带原因。

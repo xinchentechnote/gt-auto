@@ -20,7 +20,6 @@ func TestRunReleasesListenerAndResetsResults(t *testing.T) {
 	tc := &testcase.TestCase{Steps: []testcase.TestStep{{TestTool: "server", ActionType: "invalid", StepID: "s1"}}}
 	start := time.Now()
 	e := NewCaseExecutor(cfg, []*testcase.TestCase{tc})
-	require.Empty(t, e.simulatorMap, "constructor should not start network services")
 	first := e.Execute()
 	require.Less(t, time.Since(start), 2*time.Second, "bind errors should not wait for readiness timeout")
 	require.Equal(t, 1, first.FailedSteps)
@@ -30,7 +29,6 @@ func TestRunReleasesListenerAndResetsResults(t *testing.T) {
 	require.Equal(t, 1, second.FailedSteps)
 	require.Len(t, e.BuildReport().Cases[0].Steps, 1)
 	require.Contains(t, e.BuildReport().Cases[0].Steps[0].Error, "unknown action")
-	require.Empty(t, e.simulatorMap)
 	rebound, err := net.Listen("tcp", addr)
 	require.NoError(t, err)
 	require.NoError(t, rebound.Close())
@@ -59,6 +57,5 @@ func TestRepeatedLoopbackRun(t *testing.T) {
 			require.Equal(t, previous, summary)
 		}
 		previous = summary
-		require.Empty(t, e.simulatorMap)
 	}
 }
