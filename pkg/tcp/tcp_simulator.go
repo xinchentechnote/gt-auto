@@ -85,15 +85,12 @@ type TgwSimulator[T fin_codec.BinaryCodec] struct {
 	ListenAddress string
 	listener      net.Listener
 	stopMu        sync.Mutex
-	clients       map[net.Conn]struct{}
 	shutdown      shutdown
 	connMu        sync.Mutex
-	writer        frameWriter
-	// conn is the most recently accepted client connection, used by Send.
-	conn   net.Conn
-	queue  chan receivedMessage
-	Codec  codec.MessageCodec
-	Framer codec.Framer
+	session       *tgwSession
+	writeTimeout  time.Duration
+	Codec         codec.MessageCodec
+	Framer        codec.Framer
 	// AutoReply 会话自动应答表：收到 key 消息即回写 value 帧（协议级握手，
 	// 独立于用例步骤；如 SSE 网关登录 → PlatformState Open）。
 	AutoReply map[uint32][]byte
@@ -253,34 +250,20 @@ func (sim *TgwSimulator[T]) Start() error {
 			}
 			return fmt.Errorf("accept client: %w", err)
 		}
-		sim.connMu.Lock()
-		if sim.shutdown.closed() {
-			sim.connMu.Unlock()
-			_ = conn.Close()
+		session := sim.attach(conn)
+		if session == nil {
 			return nil
 		}
-		if sim.clients == nil {
-			sim.clients = make(map[net.Conn]struct{})
-		}
-		sim.clients[conn] = struct{}{}
-		sim.conn = conn
-		sim.connMu.Unlock()
-		go sim.handleClient(conn)
+		go sim.handleClient(session)
 	}
 }
 
-// Handle incoming client connections and put messages in the queue
-func (sim *TgwSimulator[T]) handleClient(conn net.Conn) {
-	defer func() {
-		_ = conn.Close()
-		sim.connMu.Lock()
-		delete(sim.clients, conn)
-		if sim.conn == conn {
-			sim.conn = nil
-		}
-		sim.connMu.Unlock()
-	}()
-
+// Only the reader closes its queue. A disconnected client's final complete
+// frames remain readable until a new session replaces it.
+func (sim *TgwSimulator[T]) handleClient(session *tgwSession) {
+	conn := session.conn
+	defer close(session.queue)
+	defer func() { _ = conn.Close() }()
 	for {
 		data, err := sim.Framer.ReadFrame(conn)
 		if err != nil {
@@ -303,7 +286,7 @@ func (sim *TgwSimulator[T]) handleClient(conn net.Conn) {
 		// 会话级自动应答（协议握手，如 SSE 网关登录 → PlatformState Open）：
 		// 应答后该帧即被会话层消费——不入用例队列，避免污染后续 Receive 步骤
 		if reply, ok := sim.AutoReply[msgType]; ok {
-			if err := sim.writer.write(conn, reply); err != nil {
+			if err := session.writer.write(conn, reply); err != nil {
 				log.Printf("auto-reply failed (msg %d): %v", msgType, err)
 				return
 			}
@@ -311,8 +294,9 @@ func (sim *TgwSimulator[T]) handleClient(conn net.Conn) {
 			continue
 		}
 		select {
-		case sim.queue <- receivedMessage{MsgType: msgType, Body: msg}:
-		case <-sim.shutdown.done():
+		case session.queue <- receivedMessage{MsgType: msgType, Body: msg}:
+		case <-session.retired.done():
+			return
 		}
 	}
 }
@@ -326,27 +310,12 @@ func (sim *TgwSimulator[T]) Send(msgType uint32, message fin_codec.BinaryCodec) 
 	return sim.sendByte(data)
 }
 
-func (sim *TgwSimulator[T]) sendByte(message []byte) error {
-	sim.connMu.Lock()
-	conn := sim.conn
-	sim.connMu.Unlock()
-	if conn == nil {
-		return fmt.Errorf("no client connection established")
-	}
-	return sim.writer.write(conn, message)
-}
-
 func (sim *TgwSimulator[T]) SendFromJSON(message map[string]interface{}) error {
 	bytes, e := sim.Codec.EncodeJSONMap(message)
 	if e != nil {
 		return fmt.Errorf("failed to encode message: %w", e)
 	}
 	return sim.sendByte(bytes)
-}
-
-// Receive waits up to timeout for the next message from the queue.
-func (sim *TgwSimulator[T]) Receive(timeout time.Duration) (T, uint32, error) {
-	return dequeueWithContext[T](sim.queue, sim.shutdown.done(), timeout)
 }
 
 // dequeueWithContext receives the next message, waiting at most timeout
@@ -372,8 +341,7 @@ func dequeueWithContext[T fin_codec.BinaryCodec](queue <-chan receivedMessage, d
 	}
 }
 
-// Close releases the listener and all accepted connections, including
-// older connections that are no longer the current Send target.
+// Close stops accepting clients and releases the current session.
 func (sim *TgwSimulator[T]) Close() error {
 	sim.shutdown.cancel()
 	sim.stopMu.Lock()
@@ -384,16 +352,14 @@ func (sim *TgwSimulator[T]) Close() error {
 		_ = listener.Close()
 	}
 	sim.connMu.Lock()
-	clients := sim.clients
-	sim.clients = nil
-	conn := sim.conn
-	sim.conn = nil
-	sim.connMu.Unlock()
-	if _, tracked := clients[conn]; conn != nil && !tracked {
-		_ = conn.Close()
+	session := sim.session
+	sim.session = nil
+	if session != nil {
+		session.retired.cancel()
 	}
-	for client := range clients {
-		_ = client.Close()
+	sim.connMu.Unlock()
+	if session != nil && session.conn != nil {
+		_ = session.conn.Close()
 	}
 	return nil
 }

@@ -13,6 +13,8 @@ Scriptable simulators replace the real OMS and exchange side, so the gateway und
 - **Trustworthy results**: every step failure - simulator unavailable, receive timeout, unexpected message type, bad test data - is recorded and fails the run with a non-zero exit code, so CI can judge the outcome directly; a structured report (JSON/HTML, with summary, step results and field-level diffs) is written after every run.
 - **Robust by design**: disconnects, silent gateways and malformed inputs produce clear errors instead of panics or hangs; the whole test suite runs under `-race`.
 
+Each TGW simulator supports one active connection. A new connection closes the previous one, discards its unread messages, and cancels pending receives on that session. For concurrent gateways, configure separate TGW instances and ports.
+
 ## Documentation
 - [Architecture (架构文档)](docs/architecture.md) – layered design, core interfaces, execution flow, concurrency model, wire frame formats
 - [Design & Development (开发设计文档)](docs/design.md) – design decisions (ADR), test case/config format specs, extension guides, testing strategy, roadmap

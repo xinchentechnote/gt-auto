@@ -67,7 +67,7 @@ func TestTgwHandleClientExitsWhenClientCloses(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		sim.handleClient(server)
+		sim.handleClient(sim.attach(server))
 		close(done)
 	}()
 
@@ -105,7 +105,6 @@ func TestTgwReceiveTimeout(t *testing.T) {
 	sim := &TgwSimulator[fin_codec.BinaryCodec]{
 		Codec:  riskCodec,
 		Framer: framer,
-		queue:  make(chan receivedMessage, 16),
 	}
 
 	if _, _, err := sim.Receive(100 * time.Millisecond); err == nil {
@@ -209,7 +208,7 @@ func TestTgwCloseClosesClientConn(t *testing.T) {
 	deadline = time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		sim.connMu.Lock()
-		registered := sim.conn != nil
+		registered := sim.session != nil && sim.session.conn != nil
 		sim.connMu.Unlock()
 		if registered {
 			break
@@ -270,9 +269,9 @@ func TestOmsTgwEndToEnd(t *testing.T) {
 	riskCodec, framer := newTestSimulatorCodec()
 	tgw := &TgwSimulator[fin_codec.BinaryCodec]{
 		ListenAddress: "127.0.0.1:0",
-		queue:         make(chan receivedMessage, 16),
-		Codec:         riskCodec,
-		Framer:        framer,
+
+		Codec:  riskCodec,
+		Framer: framer,
 	}
 	go func() { _ = tgw.Start() }()
 	t.Cleanup(func() { _ = tgw.Close() })
@@ -351,8 +350,8 @@ func TestOversizedFrameClosesConnection(t *testing.T) {
 				if role == "oms" {
 					oms.receiveLoop(server)
 				} else {
-					tgw := &TgwSimulator[fin_codec.BinaryCodec]{conn: server, Codec: c, Framer: f}
-					tgw.handleClient(server)
+					tgw := &TgwSimulator[fin_codec.BinaryCodec]{Codec: c, Framer: f}
+					tgw.handleClient(tgw.attach(server))
 				}
 			}()
 			// Send only the header. Neither endpoint should wait for the body.

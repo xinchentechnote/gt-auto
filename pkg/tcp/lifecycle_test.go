@@ -21,14 +21,19 @@ func TestCloseUnblocksFullQueue(t *testing.T) {
 			queue <- receivedMessage{}
 			defer func() { <-queue }()
 			oms := &OmsSimulator[fin.BinaryCodec]{conn: conn, Codec: c, Framer: f, queue: queue}
-			tgw := &TgwSimulator[fin.BinaryCodec]{conn: conn, Codec: c, Framer: f, queue: queue}
+			tgw := &TgwSimulator[fin.BinaryCodec]{Codec: c, Framer: f}
+			var session *tgwSession
+			if role == "tgw" {
+				session = tgw.attach(conn)
+				session.queue = queue
+			}
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
 				if role == "oms" {
 					oms.receiveLoop(conn)
 				} else {
-					tgw.handleClient(conn)
+					tgw.handleClient(session)
 				}
 			}()
 			frame, err := c.Encode(999998, &dummyFrame{})
@@ -70,7 +75,7 @@ func TestTgwShutdownClosesAllClients(t *testing.T) {
 	require.Eventually(t, func() bool {
 		sim.connMu.Lock()
 		defer sim.connMu.Unlock()
-		return len(sim.clients) == 2
+		return sim.session != nil && sim.session.conn.RemoteAddr().String() == peers[1].LocalAddr().String()
 	}, time.Second, time.Millisecond)
 	require.NoError(t, sim.Close())
 	require.False(t, sim.Ready())

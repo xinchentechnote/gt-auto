@@ -116,7 +116,7 @@ type Simulator[T fin_codec.BinaryCodec] interface {
 ```
 
 - `OmsSimulator[T]`：**客户端**。`Start` 同步 `DialTimeout`（5s），成功后启动 `receiveLoop` goroutine 持续读帧入队。`Send` 直接写连接。
-- `TgwSimulator[T]`：**服务端**。`Start` 绑定 listener 后进入 accept 循环（阻塞，需在 goroutine 中启动）；每接受一个连接起一个 `handleClient` goroutine 读帧入队；`Send` 发往**最近接受的连接**（`conn` 字段，`connMu` 保护）。
+- `TgwSimulator[T]`：**服务端**。`Start` 绑定 listener 后进入 accept 循环（阻塞，需在 goroutine 中启动）；每个实例只保留一个活动会话。新连接接管时，旧连接关闭，旧队列和写入状态随会话隔离。多个独立网关应分别配置 TGW 实例和端口。
 
 两个实现共享同一套缓冲设计：
 
@@ -196,8 +196,8 @@ sequenceDiagram
 - `frameWriter.mu` 串行化设置写截止时间与写帧操作。网络写入期间释放 `connMu`，允许 `Close` 中断阻塞的写入。TGW 自动应答使用收到会话帧的原连接。
 - `OmsSimulator.connMu`：保护 `conn`（Start 写 / Send、Close 读）。
 - `TgwSimulator.stopMu`：保护 `listener`（Start 写 / Ready、Close 读写）；`Close` 幂等（未 Start、重复调用均安全）。
-- `TgwSimulator.connMu`：保护全部活动连接及最近接受的 `conn`（accept 写 / Send、Close 读写）。
-- 接收队列 `chan receivedMessage`：构造时创建、之后只读使用，天然无竞争。
+- `TgwSimulator.connMu`：保护活动会话的创建、接管和关闭。首次连接前发起的 `Receive` 可以等到首次接入。重连会取消旧会话中等待的 `Receive`，该步骤失败，后续步骤使用新会话。
+- TGW 的接收队列属于单个会话。对端断开后，在新连接接管前仍可读取已入队的完整报文。队列读完后立即返回关闭错误。
 - executor 与模拟器之间用 **就绪轮询**（`startAndWait` 同时监听启动错误，10ms 间隔 / 5s 超时）同步，不依赖 `time.Sleep`。
 
 全部测试在 `go test -race` 下运行；历史修复中 race detector 多次抓出真实竞争，是本项目的常规验证手段。

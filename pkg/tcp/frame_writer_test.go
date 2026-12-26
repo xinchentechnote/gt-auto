@@ -42,7 +42,7 @@ func TestBlockedFrameWrite(t *testing.T) {
 					s.conn = conn
 					send = s.sendByte
 				case *TgwSimulator[fin.BinaryCodec]:
-					s.conn = conn
+					s.attach(conn)
 					send = s.sendByte
 				}
 				done := make(chan error, 1)
@@ -87,15 +87,18 @@ func TestAutoReplyTimeoutClosesOrigin(t *testing.T) {
 	defer latest.Close()
 	defer other.Close()
 	sim := &TgwSimulator[fin.BinaryCodec]{
-		conn: latest, Codec: c, Framer: f, queue: make(chan receivedMessage, 1),
-		writer:    frameWriter{timeout: 50 * time.Millisecond},
-		AutoReply: map[uint32][]byte{999998: []byte("reply")},
+		Codec: c, Framer: f,
+		writeTimeout: 50 * time.Millisecond,
+		AutoReply:    map[uint32][]byte{999998: []byte("reply")},
 	}
 	frame, err := c.Encode(999998, &dummyFrame{})
 	require.NoError(t, err)
 	require.NoError(t, peer.SetDeadline(time.Now().Add(2*time.Second)))
 	done := make(chan struct{})
-	go func() { sim.handleClient(origin); close(done) }()
+	sim.attach(latest)
+	session := newTgwSession(sim.writeTimeout)
+	session.conn = origin
+	go func() { sim.handleClient(session); close(done) }()
 	_, err = peer.Write(frame)
 	require.NoError(t, err)
 	prefix := make([]byte, 1)
@@ -107,6 +110,6 @@ func TestAutoReplyTimeoutClosesOrigin(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("auto-reply did not time out")
 	}
-	require.Empty(t, sim.queue)
+	require.Empty(t, session.queue)
 	require.NoError(t, latest.SetWriteDeadline(time.Now().Add(time.Second)))
 }

@@ -51,8 +51,7 @@ func CreateSimulator[T fin_codec.BinaryCodec](config config.SimulatorConfig) (Si
 	case "tgw":
 		tgw := &TgwSimulator[T]{
 			ListenAddress: config.ListenAddress,
-			writer:        frameWriter{timeout: timeout},
-			queue:         make(chan receivedMessage, receiveQueueCapacity),
+			writeTimeout:  timeout,
 			Codec:         codec,
 			Framer:        framer,
 		}
