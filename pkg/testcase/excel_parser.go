@@ -42,6 +42,9 @@ func (p *ExcelCaseParser) Parse() ([]*TestCase, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to read case sheet %q: %w", caseSheet, err)
 	}
+	if len(sheetRows) == 0 {
+		return nil, fmt.Errorf("case sheet %q is empty", caseSheet)
+	}
 	for _, row := range sheetRows {
 		padded := make([]string, testCaseColumns)
 		copy(padded, row)

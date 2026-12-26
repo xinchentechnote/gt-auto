@@ -24,5 +24,17 @@ func LoadTestCases(filePath string) ([]*TestCase, error) {
 		return nil, fmt.Errorf("unsupported file extension: %s", ext)
 	}
 
-	return parser.Parse()
+	cases, err := parser.Parse()
+	if err != nil {
+		return nil, err
+	}
+	if len(cases) == 0 {
+		return nil, fmt.Errorf("no test cases in %q", filePath)
+	}
+	for i, c := range cases {
+		if len(c.Steps) == 0 {
+			return nil, fmt.Errorf("case %d (%q) in %q has no steps", i+1, c.CaseID, filePath)
+		}
+	}
+	return cases, nil
 }

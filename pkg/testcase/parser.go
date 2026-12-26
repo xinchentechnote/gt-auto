@@ -141,7 +141,7 @@ func parseCaseRows(rows [][]string, loadSheet sheetLoader) ([]*TestCase, error) 
 		}
 
 		if currentCase == nil {
-			continue
+			return nil, fmt.Errorf("step %q appears before the first case_id", record[2])
 		}
 
 		step := TestStep{
@@ -185,7 +185,9 @@ func (p *CSVCaseParser) Parse() ([]*TestCase, error) {
 	reader.TrimLeadingSpace = true
 	reader.FieldsPerRecord = -1
 
-	_, _ = reader.Read() // skip header
+	if _, err := reader.Read(); err != nil {
+		return nil, fmt.Errorf("read case header: %w", err)
+	}
 
 	var rows [][]string
 	for {
