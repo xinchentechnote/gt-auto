@@ -1,9 +1,7 @@
 package tcp
 
 import (
-	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net"
 	"sync"
@@ -95,7 +93,7 @@ func (sim *OmsSimulator[T]) Start() error {
 	sim.conn = conn
 	sim.connMu.Unlock()
 	log.Printf("Connected to TGW server at %s", sim.ServerAddress)
-	go sim.receiveLoop()
+	go sim.receiveLoop(conn)
 	return nil
 }
 
@@ -134,31 +132,30 @@ func (sim *OmsSimulator[T]) Receive(timeout time.Duration) (T, uint32, error) {
 	return dequeueWithContext[T](sim.queue, timeout)
 }
 
-// receiveLoop reads frames from the connection until it is closed or the peer
-// disconnects. Per-message decode failures are logged and skipped, as the
-// framer already consumed the frame and the stream stays aligned.
-func (sim *OmsSimulator[T]) receiveLoop() {
-	for {
-		err := sim.receive0()
-		if err == nil {
-			continue
+// Framing failures lose stream alignment. Only skip decode errors after a
+// complete frame has been consumed.
+func (sim *OmsSimulator[T]) receiveLoop(conn net.Conn) {
+	defer func() {
+		_ = conn.Close()
+		sim.connMu.Lock()
+		if sim.conn == conn {
+			sim.conn = nil
 		}
-		if errors.Is(err, io.EOF) ||
-			errors.Is(err, io.ErrUnexpectedEOF) ||
-			errors.Is(err, net.ErrClosed) {
+		sim.connMu.Unlock()
+	}()
+	for {
+		data, err := sim.Framer.ReadFrame(conn)
+		if err != nil {
 			log.Printf("receive loop stopped: %v", err)
 			return
 		}
-		log.Printf("receive0 error: %v", err)
+		if err := sim.decodeFrame(data); err != nil {
+			log.Printf("decode frame: %v", err)
+		}
 	}
 }
 
-// Receive waits for a response from the server
-func (sim *OmsSimulator[T]) receive0() error {
-	data, err := sim.Framer.ReadFrame(sim.conn)
-	if err != nil {
-		return fmt.Errorf("failed to receive message: %w", err)
-	}
+func (sim *OmsSimulator[T]) decodeFrame(data []byte) error {
 	msgTypeRaw, msg, e := sim.Codec.Decode(data)
 	if e != nil {
 		return fmt.Errorf("failed to decode message: %w", e)

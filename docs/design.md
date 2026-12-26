@@ -46,9 +46,9 @@
 | 规则 | 落点 |
 |---|---|
 | 库代码不 `log.Fatal`/`os.Exit`，只返回 error | `config.ParseConfig`（曾用 `log.Fatalf` 导致 defer 失效） |
-| 包装错误必须包装**真实原因**，用 `%w` 保持 `errors.Is/As` 链路 | 三个 framer、`receive0`（曾包装 nil 变量丢失原因） |
+| 包装错误必须包装**真实原因**，用 `%w` 保持 `errors.Is/As` 链路 | `readBinaryFrame`、`decodeFrame` |
 | 外部输入（CSV、JSON map）不允许裸类型断言，缺失/错型返回明确错误 | `msgTypeFromMap`、`LoadCSVToMap`、用例行长度检查 |
-| 连接不可恢复错误（EOF/UnexpectedEOF/ErrClosed）终止接收循环，单条解码失败仅跳过 | `receiveLoop` / `handleClient` |
+| 分帧失败（包括超长报文）关闭当前连接并终止其接收循环，单条解码失败仅跳过 | `receiveLoop` / `handleClient` |
 | 步骤无法执行 ≠ 静默跳过：一律 `AddStepError` 落入报告 | `executeStep` 全部分支；解析器对无法构建的步骤保留并标记 `SkipReason`，由执行器记为失败 |
 
 ### D7. 测试数据按 sheet 缓存

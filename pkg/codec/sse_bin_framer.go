@@ -1,11 +1,6 @@
 package codec
 
-import (
-	"encoding/binary"
-	"fmt"
-	"io"
-	"net"
-)
+import "net"
 
 // SseBinFramer is a framer for the SSE binary protocol.
 type SseBinFramer struct{}
@@ -17,17 +12,5 @@ func (r *SseBinFramer) ProtoName() string {
 
 // ReadFrame implements Framer.
 func (r *SseBinFramer) ReadFrame(conn net.Conn) ([]byte, error) {
-	head := make([]byte, 16)
-	_, err := io.ReadFull(conn, head)
-	if err != nil {
-		return nil, fmt.Errorf("failed to receive message: %w", err)
-	}
-	//bodylen + checksum
-	bodyLen := binary.BigEndian.Uint32(head[12:16]) + 4
-	body := make([]byte, bodyLen)
-	_, er := io.ReadFull(conn, body)
-	if er != nil {
-		return nil, fmt.Errorf("failed to receive message: %w", er)
-	}
-	return append(head, body...), nil
+	return readBinaryFrame(conn, 16, 4)
 }

@@ -183,7 +183,7 @@ sequenceDiagram
 
 | goroutine | 归属 | 生命周期 |
 |---|---|---|
-| `receiveLoop` | OmsSimulator | `Start` 成拨号后启动；连接关闭（EOF/ErrClosed）即退出 |
+| `receiveLoop` | OmsSimulator | `Start` 成拨号后启动；分帧失败时关闭连接并退出 |
 | accept 循环 | TgwSimulator | `Start` 进入，`Close` 关 listener 后退出 |
 | `handleClient` | TgwSimulator | 每连接一个；读帧失败（断连/错位）即退出并关连接 |
 | stop watcher | TgwSimulator | `Start` 启动，`stopChan` 关闭时关 listener |
@@ -199,6 +199,8 @@ sequenceDiagram
 全部测试在 `go test -race` 下运行；历史修复中 race detector 多次抓出真实竞争，是本项目的常规验证手段。
 
 ## 6. 协议帧格式
+
+三种二进制协议的接收端统一限制报文体最大为 **16 MiB**（不含帧头和校验和）。这是工具的内存保护阈值。超过上限时只读取帧头，关闭该连接，TGW 继续监听新连接。
 
 所有多字节字段均为**大端**。`BodyLength` 字段由编码器回填真实长度。
 

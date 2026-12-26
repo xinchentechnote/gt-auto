@@ -2,6 +2,7 @@ package tcp
 
 import (
 	"bytes"
+	"io"
 	"net"
 	"testing"
 	"time"
@@ -42,7 +43,7 @@ func TestOmsReceiveLoopExitsWhenConnCloses(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		sim.receiveLoop()
+		sim.receiveLoop(server)
 		close(done)
 	}()
 
@@ -331,4 +332,44 @@ func waitForReady(t *testing.T, sim Simulator[fin_codec.BinaryCodec]) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("simulator did not become ready in time")
+}
+
+func TestOversizedFrameClosesConnection(t *testing.T) {
+	for _, role := range []string{"oms", "tgw"} {
+		t.Run(role, func(t *testing.T) {
+			client, server := net.Pipe()
+			defer client.Close()
+			defer server.Close()
+			if err := client.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			c, f := newTestSimulatorCodec()
+			oms := &OmsSimulator[fin_codec.BinaryCodec]{conn: server, Codec: c, Framer: f}
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				if role == "oms" {
+					oms.receiveLoop(server)
+				} else {
+					tgw := &TgwSimulator[fin_codec.BinaryCodec]{conn: server, Codec: c, Framer: f}
+					tgw.handleClient(server)
+				}
+			}()
+			// Send only the header. Neither endpoint should wait for the body.
+			if _, err := client.Write(bytes.Repeat([]byte{0xff}, 12)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := client.Read(make([]byte, 1)); err != io.EOF {
+				t.Fatalf("want peer close, got %v", err)
+			}
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+				t.Fatal("reader did not exit")
+			}
+			if role == "oms" && oms.Ready() {
+				t.Fatal("disconnected OMS still ready")
+			}
+		})
+	}
 }
