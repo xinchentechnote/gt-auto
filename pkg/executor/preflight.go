@@ -108,7 +108,13 @@ func checkStep(step *testcase.TestStep, tools map[string]codec.MessageCodec) err
 	if step.MatchBy != "" && step.ActionType != "Receive" {
 		return fmt.Errorf("matchBy is only valid for Receive")
 	}
-	expected, err := c.JSONToStruct(stepMessage(step))
+	data := stepMessage(step)
+	if step.ActionType == "Send" {
+		if validator, ok := c.(interface{ ValidateSend(map[string]any) error }); ok {
+			return validator.ValidateSend(data)
+		}
+	}
+	expected, err := c.JSONToStruct(data)
 	if err == nil && step.MatchBy != "" {
 		_, err = codec.FieldMatch(expected, step.TestDatas, step.MatchBy)
 	}

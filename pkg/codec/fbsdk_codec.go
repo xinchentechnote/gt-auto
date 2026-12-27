@@ -207,3 +207,44 @@ func (m *FbsdkMessage) matchPayload() any {
 		return nil
 	}
 }
+
+// Query requests have no corresponding receive-side payload in this adapter.
+type FbsdkQueryAccount struct{ AccountID uint32 }
+type FbsdkQueryPosition struct{ AccountID, SecurityID uint32 }
+type FbsdkQueryOrder struct{ ClOrdID uint64 }
+type FbsdkQueryTrade struct{ ClOrdID, ExecID uint64 }
+
+// ParseFbsdkRequest is shared by offline preflight and the SDK send path.
+func ParseFbsdkRequest(data map[string]any) (any, error) {
+	typ, err := msgTypeFromMap(data)
+	if err != nil {
+		return nil, err
+	}
+	var req any
+	switch typ {
+	case FbsdkMsgNewOrder:
+		req = &FbsdkNewOrder{}
+	case FbsdkMsgCancel:
+		req = &FbsdkCancel{}
+	case FbsdkMsgQueryAccount:
+		req = &FbsdkQueryAccount{}
+	case FbsdkMsgQueryPosition:
+		req = &FbsdkQueryPosition{}
+	case FbsdkMsgQueryOrder:
+		req = &FbsdkQueryOrder{}
+	case FbsdkMsgQueryTrade:
+		req = &FbsdkQueryTrade{}
+	default:
+		return nil, fmt.Errorf("fbsdk: unsupported request MsgType %d", typ)
+	}
+	if err := ConvertMapToStruct(data, req); err != nil {
+		return nil, err
+	}
+	return req, nil
+}
+
+// ValidateSend checks outbound requests independently of callback messages.
+func (*FbsdkMessageCodec) ValidateSend(data map[string]any) error {
+	_, err := ParseFbsdkRequest(data)
+	return err
+}

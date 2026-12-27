@@ -180,71 +180,41 @@ func (s *FbsdkSimulator) SendFromJSON(message map[string]interface{}) error {
 	if s.api == nil {
 		return errors.New("fbsdk: SDK 未启动")
 	}
-	msgType, err := gtcodec.MsgTypeFromMap(message)
+	req, err := gtcodec.ParseFbsdkRequest(message)
 	if err != nil {
 		return err
 	}
-	switch msgType {
-	case gtcodec.FbsdkMsgNewOrder:
-		var o gtcodec.FbsdkNewOrder
-		if err := gtcodec.ConvertMapToStruct(message, &o); err != nil {
-			return err
-		}
+	switch q := req.(type) {
+	case *gtcodec.FbsdkNewOrder:
 		return s.api.ReqOrderInsert(&fbsdk.NewOrderSingle{
-			ClOrdID:    o.ClOrdID,
-			OrderQty:   o.OrderQty,
-			Price:      fbsdk.NewDecimal(o.PriceMantissa, o.PriceScale),
-			SecurityID: o.SecurityID,
-			AccountID:  o.AccountID,
-			Market:     o.Market,
-			Side:       o.Side,
-			OrdType:    o.OrdType,
+			ClOrdID:    q.ClOrdID,
+			OrderQty:   q.OrderQty,
+			Price:      fbsdk.NewDecimal(q.PriceMantissa, q.PriceScale),
+			SecurityID: q.SecurityID,
+			AccountID:  q.AccountID,
+			Market:     q.Market,
+			Side:       q.Side,
+			OrdType:    q.OrdType,
 		})
-	case gtcodec.FbsdkMsgCancel:
-		var c gtcodec.FbsdkCancel
-		if err := gtcodec.ConvertMapToStruct(message, &c); err != nil {
-			return err
-		}
+	case *gtcodec.FbsdkCancel:
 		return s.api.ReqOrderCancel(&fbsdk.OrderCancel{
-			ClOrdID:     c.ClOrdID,
-			OrigClOrdID: c.OrigClOrdID,
-			SecurityID:  c.SecurityID,
-			AccountID:   c.AccountID,
-			Market:      c.Market,
-			Side:        c.Side,
+			ClOrdID:     q.ClOrdID,
+			OrigClOrdID: q.OrigClOrdID,
+			SecurityID:  q.SecurityID,
+			AccountID:   q.AccountID,
+			Market:      q.Market,
+			Side:        q.Side,
 		})
-	case gtcodec.FbsdkMsgQueryAccount:
-		var q struct{ AccountID uint32 }
-		if err := gtcodec.ConvertMapToStruct(message, &q); err != nil {
-			return err
-		}
+	case *gtcodec.FbsdkQueryAccount:
 		return s.api.ReqQueryAccount(q.AccountID)
-	case gtcodec.FbsdkMsgQueryPosition:
-		var q struct {
-			AccountID  uint32
-			SecurityID uint32
-		}
-		if err := gtcodec.ConvertMapToStruct(message, &q); err != nil {
-			return err
-		}
+	case *gtcodec.FbsdkQueryPosition:
 		return s.api.ReqQueryPosition(q.AccountID, q.SecurityID)
-	case gtcodec.FbsdkMsgQueryOrder:
-		var q struct{ ClOrdID uint64 }
-		if err := gtcodec.ConvertMapToStruct(message, &q); err != nil {
-			return err
-		}
+	case *gtcodec.FbsdkQueryOrder:
 		return s.api.ReqQueryOrder(q.ClOrdID)
-	case gtcodec.FbsdkMsgQueryTrade:
-		var q struct {
-			ClOrdID uint64
-			ExecID  uint64
-		}
-		if err := gtcodec.ConvertMapToStruct(message, &q); err != nil {
-			return err
-		}
+	case *gtcodec.FbsdkQueryTrade:
 		return s.api.ReqQueryTrade(q.ClOrdID, q.ExecID)
 	default:
-		return fmt.Errorf("fbsdk: 不支持的消息类型 %d", msgType)
+		return fmt.Errorf("fbsdk: unsupported request %T", req)
 	}
 }
 
